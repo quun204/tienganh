@@ -54,6 +54,107 @@ const decks = [
 
 const words = [];
 
+const TOEIC_PART_META = [
+  { part: 1, section: 'Listening', name: 'Part 1 · Mô tả tranh', shortName: 'Photographs', desc: 'Quan sát tranh, nghe 4 câu mô tả và chọn câu đúng nhất.', setCount: 1, questionCount: 1, attemptsCount: 0, avgScorePct: 0, bestScorePct: null },
+  { part: 2, section: 'Listening', name: 'Part 2 · Hỏi & Đáp', shortName: 'Question–Response', desc: 'Nghe câu hỏi và chọn câu hồi đáp phù hợp nhất.', setCount: 1, questionCount: 3, attemptsCount: 0, avgScorePct: 0, bestScorePct: null },
+  { part: 3, section: 'Listening', name: 'Part 3 · Hội thoại ngắn', shortName: 'Conversations', desc: 'Nghe hội thoại công sở và trả lời các câu hỏi.', setCount: 1, questionCount: 3, attemptsCount: 0, avgScorePct: 0, bestScorePct: null },
+  { part: 4, section: 'Listening', name: 'Part 4 · Bài nói ngắn', shortName: 'Short Talks', desc: 'Nghe thông báo hoặc bài nói ngắn và trả lời câu hỏi.', setCount: 1, questionCount: 3, attemptsCount: 0, avgScorePct: 0, bestScorePct: null },
+  { part: 5, section: 'Reading', name: 'Part 5 · Hoàn thành câu', shortName: 'Incomplete Sentences', desc: 'Luyện ngữ pháp, từ loại, giới từ và từ vựng.', setCount: 1, questionCount: 3, attemptsCount: 0, avgScorePct: 0, bestScorePct: null },
+  { part: 6, section: 'Reading', name: 'Part 6 · Hoàn thành đoạn văn', shortName: 'Text Completion', desc: 'Điền từ hoặc cụm từ phù hợp vào đoạn văn công việc.', setCount: 1, questionCount: 3, attemptsCount: 0, avgScorePct: 0, bestScorePct: null },
+  { part: 7, section: 'Reading', name: 'Part 7 · Đọc hiểu', shortName: 'Reading Comprehension', desc: 'Đọc email, thông báo hoặc đoạn kép và trả lời câu hỏi.', setCount: 1, questionCount: 3, attemptsCount: 0, avgScorePct: 0, bestScorePct: null },
+];
+
+const toeicAttempts = [];
+
+function makeToeicSet(part) {
+  const common = {
+    id: `toeic-p${part}-demo`,
+    part,
+    title: `Đề mẫu TOEIC Part ${part}`,
+    topic: TOEIC_PART_META[part - 1].shortName,
+    difficulty: '650+',
+    sceneSvg: '',
+    visualTable: null,
+    audioScript: [],
+    passages: [],
+    questions: [],
+    questionCount: 0,
+    bestScorePct: null,
+    attemptsCount: 0,
+    createdAt: new Date().toISOString(),
+  };
+
+  if (part === 1) {
+    common.audioScript = [
+      { speaker: 'Narrator', text: 'Look at the picture and choose the statement that best describes it.' },
+      { speaker: 'A', text: 'A woman is presenting a chart in a meeting room.' },
+      { speaker: 'B', text: 'A woman is sitting beside an empty desk.' },
+      { speaker: 'C', text: 'An employee is carrying boxes outside.' },
+      { speaker: 'D', text: 'Two people are cleaning the office.' },
+    ];
+    common.questions = [{ id: 'p1-q1', number: 1, prompt: 'Which statement describes the picture?', options: ['A', 'B', 'C', 'D'], correctIndex: 0, explanationVi: 'Câu A mô tả đúng người phụ nữ đang trình bày biểu đồ trong phòng họp.' }];
+  } else if (part === 2) {
+    common.audioScript = [
+      { speaker: 'Question', text: 'When will the meeting start?' },
+      { speaker: 'A', text: 'In the conference room.', translationVi: 'Trong phòng họp.' },
+      { speaker: 'B', text: 'At nine o’clock tomorrow morning.', translationVi: 'Lúc 9 giờ sáng mai.' },
+      { speaker: 'C', text: 'Yes, it was moved.', translationVi: 'Vâng, nó đã được dời.' },
+    ];
+    common.questions = [
+      { id: 'p2-q1', number: 7, prompt: 'When will the meeting start?', options: ['In the conference room.', 'At nine o’clock tomorrow morning.', 'Yes, it was moved.'], correctIndex: 1, explanationVi: 'Câu hỏi When cần đáp án thời gian.' },
+      { id: 'p2-q2', number: 8, prompt: 'Where should I leave the package?', options: ['The front desk.', 'Three pounds.', 'At lunch.'], correctIndex: 0, explanationVi: 'Câu hỏi Where cần đáp án địa điểm.' },
+      { id: 'p2-q3', number: 9, prompt: 'Could you send me the report?', options: ['It is a long report.', 'I will email it this afternoon.', 'The printer is broken.'], correctIndex: 1, explanationVi: 'Đáp án B mô tả hành động người nói sẽ thực hiện.' },
+    ];
+  } else if (part === 3) {
+    common.audioScript = [
+      { speaker: 'Man', text: 'We need to finish the client report before Friday.' },
+      { speaker: 'Woman', text: 'I can review the final draft tomorrow morning.' },
+      { speaker: 'Man', text: 'Great. Please send it to me once you are finished.' },
+    ];
+    common.questions = [
+      { id: 'p3-q1', number: 32, prompt: 'What do they need to finish?', options: ['A client report', 'An invoice', 'A presentation'], correctIndex: 0, explanationVi: 'Cặp từ “client report” xuất hiện trong hội thoại.' },
+      { id: 'p3-q2', number: 33, prompt: 'What will the woman do?', options: ['Review the draft', 'Print a document', 'Meet a client'], correctIndex: 0, explanationVi: 'Người phụ nữ nói sẽ xem lại bản thảo.' },
+      { id: 'p3-q3', number: 34, prompt: 'When will it be sent?', options: ['Today', 'Tomorrow', 'Next month'], correctIndex: 1, explanationVi: 'Người phụ nữ nói sẽ xem bản thảo vào sáng mai.' },
+    ];
+  } else if (part === 4) {
+    common.audioScript = [
+      { speaker: 'Announcement', text: 'Attention passengers. The 10:30 train to Riverside is delayed by twenty minutes.' },
+    ];
+    common.questions = [
+      { id: 'p4-q1', number: 71, prompt: 'What is being announced?', options: ['A train delay', 'A flight cancellation', 'A hotel check-in'], correctIndex: 0, explanationVi: 'Thông báo nói chuyến tàu bị trễ.' },
+      { id: 'p4-q2', number: 72, prompt: 'What destination is mentioned?', options: ['Riverside', 'Central', 'Airport'], correctIndex: 0, explanationVi: 'Điểm đến được nêu là Riverside.' },
+      { id: 'p4-q3', number: 73, prompt: 'How long is the delay?', options: ['10 minutes', '20 minutes', '30 minutes'], correctIndex: 1, explanationVi: 'Thông báo nêu rõ trễ 20 phút.' },
+    ];
+  } else if (part === 5) {
+    common.passages = [];
+    common.questions = [
+      { id: 'p5-q1', number: 101, prompt: 'The manager approved the request _____ Friday.', options: ['on', 'at', 'by', 'with'], correctIndex: 0, explanationVi: 'Dùng giới từ on trước thứ trong tuần.' },
+      { id: 'p5-q2', number: 102, prompt: 'All employees must _____ the new policy.', options: ['follow', 'following', 'followed', 'follows'], correctIndex: 0, explanationVi: 'Sau trợ động từ must dùng động từ nguyên thể.' },
+      { id: 'p5-q3', number: 103, prompt: 'The report will be _____ by the end of the day.', options: ['finish', 'finishes', 'finished', 'finishing'], correctIndex: 2, explanationVi: 'Cấu trúc will be + quá khứ phân từ.' },
+    ];
+  } else if (part === 6) {
+    common.passages = [{ header: 'MEMO', title: 'Team Meeting', body: 'The weekly meeting has been moved to [131]. Please bring [132] and review [133] before the meeting.' }];
+    common.questions = [
+      { id: 'p6-q1', number: 131, prompt: 'Điền đáp án tại [131].', options: ['Monday morning', 'last year', 'by taxi', 'a manager'], correctIndex: 0, explanationVi: 'Câu cần trạng ngữ thời gian.' },
+      { id: 'p6-q2', number: 132, prompt: 'Điền đáp án tại [132].', options: ['your notes', 'the building', 'yesterday', 'delicious'], correctIndex: 0, explanationVi: 'Bring your notes là cụm từ tự nhiên.' },
+      { id: 'p6-q3', number: 133, prompt: 'Điền đáp án tại [133].', options: ['the agenda', 'quickly', 'because', 'office'], correctIndex: 0, explanationVi: 'The agenda là nội dung cần xem trước cuộc họp.' },
+    ];
+  } else {
+    common.passages = [
+      { header: 'Email', title: 'Project Update', body: 'Dear Team, the new website will launch on Monday. Please complete the final review by Friday and send your comments to the project manager.' },
+    ];
+    common.questions = [
+      { id: 'p7-q1', number: 147, prompt: 'When will the website launch?', options: ['Monday', 'Friday', 'Next month'], correctIndex: 0, explanationVi: 'Email nêu rõ sẽ ra mắt vào Monday.' },
+      { id: 'p7-q2', number: 148, prompt: 'What should employees complete?', options: ['A final review', 'A travel report', 'A marketing survey'], correctIndex: 0, explanationVi: 'Nhân viên được yêu cầu hoàn thành final review.' },
+      { id: 'p7-q3', number: 149, prompt: 'To whom should comments be sent?', options: ['The project manager', 'The receptionist', 'A customer'], correctIndex: 0, explanationVi: 'Email yêu cầu gửi ý kiến cho project manager.' },
+    ];
+  }
+  common.questionCount = common.questions.length;
+  return common;
+}
+
+const toeicSets = TOEIC_PART_META.map((meta) => makeToeicSet(meta.part));
+
 function ok(res, data, statusCode = 200) {
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json');
@@ -160,11 +261,17 @@ module.exports = async function handler(req, res) {
     if (path === '/health') return ok(res, { status: 'healthy', provider: 'gemini' });
     if (path === '/ai/status' && req.method === 'GET') return ok(res, DEFAULT_STATUS);
     if (path === '/dashboard/summary' && req.method === 'GET') {
+      const listeningAttempts = toeicAttempts.filter((a) => a.part <= 4);
+      const readingAttempts = toeicAttempts.filter((a) => a.part >= 5);
+      const listeningPct = listeningAttempts.length ? listeningAttempts.reduce((sum, a) => sum + a.scorePct, 0) / listeningAttempts.length : 0;
+      const readingPct = readingAttempts.length ? readingAttempts.reduce((sum, a) => sum + a.scorePct, 0) / readingAttempts.length : 0;
+      const listeningScore = listeningAttempts.length ? Math.round(listeningPct / 100 * 495 / 5) * 5 : 0;
+      const readingScore = readingAttempts.length ? Math.round(readingPct / 100 * 495 / 5) * 5 : 0;
       return ok(res, {
         listening: { lessonCount: 0, segmentCount: 0, masteredSegments: 0, avgScore: 0 },
         vocab: { deckCount: decks.length, wordCount: words.length, dueToday: 0, masteredWords: 0 },
         skills: { speakingAttempts: 0, avgSpeakingScore: 0, readingAttempts: 0, avgReadingScore: 0, writingSubmissions: 0, avgWritingScore: 0 },
-        toeic: { totalSets: 0, totalAttempts: 0, estimatedListening: 0, estimatedReading: 0, estimatedTotal: 0 },
+        toeic: { totalSets: toeicSets.length, totalAttempts: toeicAttempts.length, estimatedListening: listeningScore, estimatedReading: readingScore, estimatedTotal: listeningScore + readingScore },
         ai: DEFAULT_STATUS,
         services: [
           { key: 'gemini', name: 'gemini-ai-service', label: 'Gemini AI API', url: '/api/ai', port: 443, status: 'online', latencyMs: 0 },
@@ -239,7 +346,87 @@ module.exports = async function handler(req, res) {
       return ok(res, { deck: decks.find((deck) => deck.id === deckId), createdCount: created.length, skippedCount: lines.length - created.length, words: created }, 201);
     }
     if (path === '/toeic/overview' && req.method === 'GET') {
-      return ok(res, { parts: [], totalSets: 0, totalAttempts: 0, estimatedListening: 0, estimatedReading: 0, estimatedTotal: 0 });
+      const listeningAttempts = toeicAttempts.filter((a) => a.part <= 4);
+      const readingAttempts = toeicAttempts.filter((a) => a.part >= 5);
+      const listeningPct = listeningAttempts.length ? listeningAttempts.reduce((sum, a) => sum + a.scorePct, 0) / listeningAttempts.length : 0;
+      const readingPct = readingAttempts.length ? readingAttempts.reduce((sum, a) => sum + a.scorePct, 0) / readingAttempts.length : 0;
+      const estimatedListening = listeningAttempts.length ? Math.max(5, Math.min(495, Math.round(listeningPct / 100 * 495 / 5) * 5)) : 0;
+      const estimatedReading = readingAttempts.length ? Math.max(5, Math.min(495, Math.round(readingPct / 100 * 495 / 5) * 5)) : 0;
+      const parts = TOEIC_PART_META.map((meta) => {
+        const sets = toeicSets.filter((set) => set.part === meta.part);
+        const attempts = toeicAttempts.filter((attempt) => attempt.part === meta.part);
+        const avg = attempts.length ? Math.round(attempts.reduce((sum, a) => sum + a.scorePct, 0) / attempts.length) : 0;
+        const best = attempts.length ? Math.max(...attempts.map((a) => a.scorePct)) : null;
+        return {
+          ...meta,
+          setCount: sets.length,
+          questionCount: sets.reduce((sum, set) => sum + set.questions.length, 0),
+          attemptsCount: attempts.length,
+          avgScorePct: avg,
+          bestScorePct: best,
+        };
+      });
+      return ok(res, { parts, totalSets: toeicSets.length, totalAttempts: toeicAttempts.length, estimatedListening, estimatedReading, estimatedTotal: estimatedListening + estimatedReading });
+    }
+    const toeicPartMatch = path.match(/^\/toeic\/parts\/([1-7])\/sets$/);
+    if (toeicPartMatch && req.method === 'GET') {
+      const part = Number(toeicPartMatch[1]);
+      const sets = toeicSets
+        .filter((set) => set.part === part)
+        .map((set) => {
+          const attempts = toeicAttempts.filter((attempt) => attempt.setId === set.id);
+          return { ...set, attemptsCount: attempts.length, bestScorePct: attempts.length ? Math.max(...attempts.map((a) => a.scorePct)) : null };
+        });
+      return ok(res, sets);
+    }
+    const toeicSetMatch = path.match(/^\/toeic\/sets\/([^/]+)$/);
+    if (toeicSetMatch && req.method === 'GET') {
+      const set = toeicSets.find((item) => item.id === toeicSetMatch[1]);
+      return set ? ok(res, set) : error(res, 'Không tìm thấy đề TOEIC này.', 404);
+    }
+    const toeicSubmitMatch = path.match(/^\/toeic\/sets\/([^/]+)\/submit$/);
+    if (toeicSubmitMatch && req.method === 'POST') {
+      const set = toeicSets.find((item) => item.id === toeicSubmitMatch[1]);
+      if (!set) return error(res, 'Không tìm thấy đề TOEIC.', 404);
+      const body = await readJson(req);
+      const answers = body.answers || {};
+      let correctCount = 0;
+      const details = set.questions.map((question) => {
+        const userIndex = answers[question.id] === undefined ? -1 : Number(answers[question.id]);
+        const isCorrect = userIndex === Number(question.correctIndex);
+        if (isCorrect) correctCount += 1;
+        return { questionId: question.id, number: question.number, userIndex, correctIndex: question.correctIndex, isCorrect, grammarTag: question.grammarTag || '', explanationVi: question.explanationVi || '' };
+      });
+      const scorePct = Math.round(correctCount / Math.max(set.questions.length, 1) * 100);
+      const attempt = { id: `attempt-${Date.now()}`, setId: set.id, part: set.part, correctCount, totalCount: set.questions.length, scorePct, createdAt: new Date().toISOString() };
+      toeicAttempts.push(attempt);
+      set.attemptsCount += 1;
+      set.bestScorePct = set.bestScorePct === null ? scorePct : Math.max(set.bestScorePct, scorePct);
+      return ok(res, { setId: set.id, part: set.part, correctCount, totalCount: set.questions.length, scorePct, details });
+    }
+    if (path === '/toeic/sets' && req.method === 'POST') {
+      const body = await readJson(req);
+      if (!body.part || body.part < 1 || body.part > 7 || !body.title || !Array.isArray(body.questions) || body.questions.length === 0) {
+        return error(res, 'Thiếu thông tin Part (1-7), tiêu đề hoặc danh sách câu hỏi.', 400);
+      }
+      const created = {
+        id: `toeic-p${body.part}-${Date.now()}`,
+        part: Number(body.part),
+        title: String(body.title).trim(),
+        topic: body.topic || 'Tự tạo',
+        difficulty: body.difficulty || '650+',
+        sceneSvg: body.sceneSvg || '',
+        visualTable: body.visualTable || null,
+        audioScript: body.audioScript || [],
+        passages: body.passages || [],
+        questions: body.questions,
+        questionCount: body.questions.length,
+        bestScorePct: null,
+        attemptsCount: 0,
+        createdAt: new Date().toISOString(),
+      };
+      toeicSets.push(created);
+      return ok(res, created, 201);
     }
     if (path === '/skills/speaking/prompts' && req.method === 'GET') return ok(res, []);
     if (path === '/skills/reading/passages' && req.method === 'GET') return ok(res, []);
