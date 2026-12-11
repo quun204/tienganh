@@ -177,6 +177,13 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
     }
   };
 
+  const advanceQuiz = () => {
+    getNextRandomWord();
+    setQuizAnswer('');
+    setQuizResult(null);
+    setExactResult(null);
+  };
+
   const loadData = async () => {
     try {
       const [d, w] = await Promise.all([
@@ -742,9 +749,16 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
               value={quizAnswer}
               onChange={(e) => setQuizAnswer(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') handleCheckQuiz();
+                if (e.key !== 'Enter' || e.repeat || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                if (quizChecking) return;
+                if (quizResult) {
+                  advanceQuiz();
+                } else {
+                  handleCheckQuiz();
+                }
               }}
-              placeholder="Gõ nghĩa tiếng Việt rồi nhấn Enter..."
+              placeholder={quizResult ? 'Nhấn Enter để sang từ tiếp theo...' : 'Gõ nghĩa tiếng Việt rồi nhấn Enter để chấm...'}
             />
           </div>
 
@@ -755,12 +769,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
             <button
               type="button"
               className="btn btn-secondary"
-              onClick={() => {
-                getNextRandomWord();
-                setQuizAnswer('');
-                setQuizResult(null);
-                setExactResult(null);
-              }}
+              onClick={advanceQuiz}
             >
               Từ tiếp theo →
             </button>
