@@ -50,12 +50,7 @@ export const api = {
     }),
   translateText: (text: string, context?: string) =>
     request<{ source_text: string; translation_vi: string; note_vi?: string; word_count?: number; engine: string }>(
-      '/api/ai/translate',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, context }),
-      }
+      `/api/ai/translate?text=${encodeURIComponent(text)}${context ? `&context=${encodeURIComponent(context)}` : ''}`
     ),
   // TOEIC Service (Parts 1–7)
   getToeicOverview: () => request<ToeicOverview>('/api/toeic/overview'),

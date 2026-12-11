@@ -27,7 +27,7 @@ class AiSettings:
     host: str = os.getenv("AI_HOST", "0.0.0.0")
     port: int = int(os.getenv("AI_PORT", "5001"))
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
-    gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-flash-latest")
+    gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3-flash-preview")
 
     def to_dict(self) -> dict:
         return {

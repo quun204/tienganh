@@ -5,7 +5,7 @@ services:
       - "5001:5001"
     environment:
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
-      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-flash-latest}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3-flash-preview}
 
   listening-service:
     build: ./services/listening-service

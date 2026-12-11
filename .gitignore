@@ -5,6 +5,8 @@ __pycache__/
 dist/
 build/
 .env
+.env.local
+.vercel/
 services/*/data/*.db
 services/*/data/*.db-wal
 services/*/data/*.db-shm
@@ -12,3 +14,6 @@ services/*/data/uploads/*
 services/*/data/speaking-uploads/*
 !services/*/data/.gitkeep
 *.log
+
+.vercel
+.env*
