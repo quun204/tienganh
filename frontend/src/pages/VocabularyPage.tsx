@@ -20,6 +20,109 @@ interface Props {
 
 type VocabTab = 'list' | 'flashcard' | 'ai-quiz' | 'sessions';
 
+const VOCAB_STORAGE_KEY = 'vyhui-vocab-sessions';
+
+function readStoredVocab(): { decks: VocabDeck[]; words: VocabWord[] } {
+  if (typeof window === 'undefined') return { decks: [], words: [] };
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(VOCAB_STORAGE_KEY) || '{}');
+    return {
+      decks: Array.isArray(parsed.decks) ? parsed.decks : [],
+      words: Array.isArray(parsed.words) ? parsed.words : [],
+    };
+  } catch (_) {
+    return { decks: [], words: [] };
+  }
+}
+
+function saveStoredVocab(decks: VocabDeck[], words: VocabWord[]) {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(VOCAB_STORAGE_KEY, JSON.stringify({ decks, words }));
+}
+
+type ExactComparison = {
+  score: number;
+  verdict: 'correct' | 'partial' | 'incorrect';
+  matched: string[];
+  missing: string[];
+};
+
+function normalizeMeaning(text: string) {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function splitMeaningAlternatives(text: string) {
+  return text
+    .split(/[,;\\/|]|\bhoac\b|\bor\b/gi)
+    .map((item) => normalizeMeaning(item))
+    .filter(Boolean);
+}
+
+function levenshtein(a: string, b: string) {
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      current[j] = Math.min(
+        previous[j] + 1,
+        current[j - 1] + 1,
+        previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    }
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+function compareExactMeaning(userText: string, referenceText: string): ExactComparison {
+  const user = normalizeMeaning(userText);
+  const references = splitMeaningAlternatives(referenceText);
+  if (!user || references.length === 0) {
+    return { score: 0, verdict: 'incorrect', matched: [], missing: references };
+  }
+
+  const matched: string[] = [];
+  const missing: string[] = [];
+  let bestScore = 0;
+
+  for (const reference of references) {
+    if (user === reference) {
+      matched.push(reference);
+      bestScore = 100;
+      continue;
+    }
+    if (reference.includes(user) || user.includes(reference)) {
+      matched.push(reference);
+      bestScore = Math.max(bestScore, 82);
+      continue;
+    }
+    const distance = levenshtein(user, reference);
+    const similarity = reference.length
+      ? Math.round((1 - distance / Math.max(user.length, reference.length)) * 100)
+      : 0;
+    if (similarity >= 70) {
+      matched.push(reference);
+      bestScore = Math.max(bestScore, similarity);
+    } else {
+      missing.push(reference);
+    }
+  }
+
+  if (matched.length === 0) bestScore = 0;
+  return {
+    score: bestScore,
+    verdict: bestScore >= 100 ? 'correct' : bestScore >= 70 ? 'partial' : 'incorrect',
+    matched,
+    missing: missing.length ? missing : (matched.length < references.length ? [] : []),
+  };
+}
+
 export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
   const [decks, setDecks] = useState<VocabDeck[]>([]);
   const [words, setWords] = useState<VocabWord[]>([]);
@@ -47,6 +150,32 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
   const [quizAnswer, setQuizAnswer] = useState('');
   const [quizChecking, setQuizChecking] = useState(false);
   const [quizResult, setQuizResult] = useState<MeaningGrading | null>(null);
+  const [exactResult, setExactResult] = useState<ExactComparison | null>(null);
+  const [studyWords, setStudyWords] = useState<VocabWord[]>([]);
+  const [studyIdx, setStudyIdx] = useState(0);
+
+  const shuffleStudyWords = (source: VocabWord[] = words) => {
+    const shuffled = [...source];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    setStudyWords(shuffled);
+    setStudyIdx(0);
+  };
+
+  const getNextRandomWord = () => {
+    if (studyWords.length === 0) return;
+    if (studyWords.length === 1) {
+      setStudyIdx(0);
+    } else {
+      setStudyIdx((previous) => {
+        let next = previous;
+        while (next === previous) next = Math.floor(Math.random() * studyWords.length);
+        return next;
+      });
+    }
+  };
 
   const loadData = async () => {
     try {
@@ -54,8 +183,25 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
         api.getDecks(),
         api.getWords({ deckId: selectedDeckId || undefined, search: search || undefined }),
       ]);
-      setDecks(d);
-      setWords(w);
+      const stored = readStoredVocab();
+      const mergedDecks = [...d];
+      for (const deck of stored.decks) {
+        if (!mergedDecks.some((item) => item.id === deck.id)) mergedDecks.push(deck);
+      }
+      const mergedWords = [...w];
+      for (const word of stored.words) {
+        if (!mergedWords.some((item) => item.id === word.id)) mergedWords.push(word);
+      }
+      const filteredWords = selectedDeckId
+        ? mergedWords.filter((word) => word.deckId === selectedDeckId)
+        : mergedWords;
+      const searchedWords = search.trim()
+        ? filteredWords.filter((word) =>
+            `${word.word} ${word.meaningVi}`.toLowerCase().includes(search.trim().toLowerCase()),
+          )
+        : filteredWords;
+      setDecks(mergedDecks);
+      setWords(searchedWords);
     } catch (err: any) {
       onToast(`Lỗi tải từ vựng: ${err.message}`);
     }
@@ -65,7 +211,10 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
     loadData();
   }, [selectedDeckId, search]);
 
-  const currentWord = words[cardIdx] || words[0] || null;
+  const currentWord =
+    tab === 'flashcard' || tab === 'ai-quiz'
+      ? studyWords[studyIdx] || studyWords[0] || words[cardIdx] || words[0] || null
+      : words[cardIdx] || words[0] || null;
 
   const handleAutoTranslate = async () => {
     if (!newWord.trim()) return;
@@ -84,7 +233,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
     e.preventDefault();
     if (!newWord.trim()) return;
     try {
-      await api.createWord({
+      const created = await api.createWord({
         deckId: selectedDeckId || decks[0]?.id,
         word: newWord.trim(),
         phonetic: newPhonetic.trim(),
@@ -92,6 +241,10 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
         meaningVi: newMeaning.trim(),
         exampleEn: newExample.trim(),
       });
+      const stored = readStoredVocab();
+      if (!stored.words.some((word) => word.id === created.id)) {
+        saveStoredVocab(stored.decks, [...stored.words, created]);
+      }
       setNewWord('');
       setNewPhonetic('');
       setNewMeaning('');
@@ -107,6 +260,9 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
   const handleDeleteWord = async (id: string) => {
     try {
       await api.deleteWord(id);
+      const stored = readStoredVocab();
+      const nextWords = stored.words.filter((word) => word.id !== id);
+      saveStoredVocab(stored.decks, nextWords);
       await loadData();
       onToast('Đã xóa từ vựng.');
     } catch (err: any) {
@@ -125,6 +281,15 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
         category: 'Session',
         text: sessionText,
       });
+      const stored = readStoredVocab();
+      const nextDecks = stored.decks.some((deck) => deck.id === res.deck.id)
+        ? stored.decks
+        : [...stored.decks, res.deck];
+      const nextWords = [
+        ...stored.words,
+        ...res.words.filter((word) => !stored.words.some((storedWord) => storedWord.id === word.id)),
+      ];
+      saveStoredVocab(nextDecks, nextWords);
       setSessionName('');
       setSessionText('');
       setSelectedDeckId(res.deck.id);
@@ -151,15 +316,20 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     setSessionPlaying(true);
     const runId = ++sessionRunId.current;
+    const shuffled = [...words];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
     let index = 0;
     const playNext = () => {
       if (runId !== sessionRunId.current) return;
-      if (index >= words.length) {
+      if (index >= shuffled.length) {
         setSessionPlaying(false);
         onToast('Đã nghe hết buổi học!');
         return;
       }
-      const word = words[index++];
+      const word = shuffled[index++];
       speakEnglish(word.word, 0.88, playNext);
     };
     playNext();
@@ -170,7 +340,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
     try {
       await api.reviewWord(currentWord.id, quality);
       setFlipped(false);
-      setCardIdx((i) => (words.length > 0 ? (i + 1) % words.length : 0));
+      getNextRandomWord();
       await loadData();
     } catch (err: any) {
       onToast(`Lỗi cập nhật SRS: ${err.message}`);
@@ -181,7 +351,14 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
     if (!currentWord || !quizAnswer.trim()) return;
     setQuizChecking(true);
     try {
-      const res = await api.checkVocabMeaning(currentWord.id, quizAnswer.trim());
+      const exact = compareExactMeaning(quizAnswer.trim(), currentWord.meaningVi);
+      setExactResult(exact);
+      const res = await api.checkVocabMeaning(
+        currentWord.id,
+        quizAnswer.trim(),
+        currentWord.meaningVi,
+        currentWord.word,
+      );
       setQuizResult(res.grading);
       await loadData();
     } catch (err: any) {
@@ -211,7 +388,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
               className={`tab-btn ${tab === 'flashcard' ? 'active' : ''}`}
               onClick={() => {
                 setTab('flashcard');
-                setCardIdx(0);
+                shuffleStudyWords(words);
                 setFlipped(false);
               }}
             >
@@ -222,12 +399,13 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
               className={`tab-btn ${tab === 'ai-quiz' ? 'active' : ''}`}
               onClick={() => {
                 setTab('ai-quiz');
-                setCardIdx(0);
+                shuffleStudyWords(words);
                 setQuizResult(null);
+                setExactResult(null);
                 setQuizAnswer('');
               }}
             >
-              Kiểm tra nghĩa AI
+              Kiểm tra 2 hình thức
             </button>
           </div>
           <button type="button" className="btn btn-primary" onClick={() => setShowAddForm((v) => !v)}>
@@ -488,7 +666,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
       {tab === 'flashcard' && currentWord && (
         <div style={{ maxWidth: 660, margin: '0 auto', width: '100%', display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>
-            Thẻ {cardIdx + 1} / {words.length} · Bấm vào thẻ để lật xem nghĩa
+            Thẻ ngẫu nhiên {studyIdx + 1} / {studyWords.length} · Bấm vào thẻ để lật xem nghĩa
           </div>
 
           <div className="flashcard" onClick={() => setFlipped((f) => !f)}>
@@ -539,7 +717,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
       {tab === 'ai-quiz' && currentWord && (
         <div className="card" style={{ maxWidth: 660, margin: '0 auto', width: '100%' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-            <span className="badge badge-info">Câu {cardIdx + 1} / {words.length}</span>
+            <span className="badge badge-info">Từ ngẫu nhiên {studyIdx + 1} / {studyWords.length}</span>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => speakEnglish(currentWord.word)}>
               <Volume2 size={16} /> Nghe từ
             </button>
@@ -578,9 +756,10 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
               type="button"
               className="btn btn-secondary"
               onClick={() => {
-                setCardIdx((i) => (i + 1) % words.length);
+                getNextRandomWord();
                 setQuizAnswer('');
                 setQuizResult(null);
+                setExactResult(null);
               }}
             >
               Từ tiếp theo →
@@ -588,24 +767,55 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
           </div>
 
           {quizResult && (
-            <div
-              className="card"
-              style={{
-                marginTop: 16,
-                background:
-                  quizResult.verdict === 'correct'
-                    ? '#f0fdf4'
-                    : quizResult.verdict === 'partial'
-                      ? '#fffbeb'
-                      : '#fef2f2',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong>{quizResult.feedback_vi}</strong>
-                <span className="badge badge-info">{quizResult.score}%</span>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12, marginTop: 16 }}>
+              <div
+                className="card"
+                style={{
+                  background:
+                    exactResult?.verdict === 'correct'
+                      ? '#f0fdf4'
+                      : exactResult?.verdict === 'partial'
+                        ? '#fffbeb'
+                        : '#fef2f2',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                  <strong>So với nghĩa bạn nhập</strong>
+                  <span className="badge badge-info">{exactResult?.score ?? 0}%</span>
+                </div>
+                <div style={{ marginTop: 8, fontSize: 14 }}>
+                  Nghĩa đã nhập: <strong>{currentWord.meaningVi}</strong>
+                </div>
+                {exactResult?.matched.length ? (
+                  <div style={{ marginTop: 6, color: '#166534', fontSize: 13.5 }}>
+                    Khớp: {exactResult.matched.join(', ')}
+                  </div>
+                ) : (
+                  <div style={{ marginTop: 6, color: '#b91c1c', fontSize: 13.5 }}>
+                    Chưa khớp nghĩa đã nhập.
+                  </div>
+                )}
               </div>
-              <div style={{ marginTop: 8, fontSize: 14 }}>
-                Đáp án chuẩn: <strong>{currentWord.meaningVi}</strong>
+
+              <div
+                className="card"
+                style={{
+                  background:
+                    quizResult.verdict === 'correct'
+                      ? '#f0fdf4'
+                      : quizResult.verdict === 'partial'
+                        ? '#fffbeb'
+                        : '#fef2f2',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                  <strong>Gemini đánh giá</strong>
+                  <span className="badge badge-info">{quizResult.score}%</span>
+                </div>
+                <div style={{ marginTop: 8, fontSize: 14 }}>{quizResult.feedback_vi}</div>
+                <div style={{ marginTop: 6, fontSize: 13.5, color: 'var(--text-muted)' }}>
+                  Kết luận: <strong>{quizResult.verdict === 'correct' ? 'Đúng' : quizResult.verdict === 'partial' ? 'Gần đúng' : 'Chưa đúng'}</strong>
+                </div>
               </div>
             </div>
           )}

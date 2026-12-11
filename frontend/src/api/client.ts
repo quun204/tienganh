@@ -174,11 +174,11 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ quality }),
     }),
-  checkVocabMeaning: (id: string, userMeaning: string) =>
+  checkVocabMeaning: (id: string, userMeaning: string, referenceMeaning?: string, sourceWord?: string) =>
     request<{ grading: MeaningGrading; word: VocabWord }>(`/api/vocab/words/${id}/check-meaning`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userMeaning }),
+      body: JSON.stringify({ userMeaning, referenceMeaning, sourceWord }),
     }),
 
   // Skills Service — Speaking

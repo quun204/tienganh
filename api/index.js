@@ -155,6 +155,16 @@ function makeToeicSet(part) {
 
 const toeicSets = TOEIC_PART_META.map((meta) => makeToeicSet(meta.part));
 
+function repairTextEncoding(text) {
+  const value = String(text || '');
+  if (!/[ï¿½ÃÂ]/.test(value)) return value;
+  try {
+    return new TextDecoder('utf-8', { fatal: false }).decode(Buffer.from(value, 'latin1'));
+  } catch (_) {
+    return value;
+  }
+}
+
 function ok(res, data, statusCode = 200) {
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json');
@@ -300,9 +310,101 @@ module.exports = async function handler(req, res) {
     }
     if (path === '/vocab/decks' && req.method === 'GET') return ok(res, decks);
     if (path === '/vocab/words' && req.method === 'GET') return ok(res, words);
+    if (path === '/vocab/words' && req.method === 'POST') {
+      const body = await readJson(req);
+      const word = String(body.word || '').trim();
+      if (!word) return error(res, 'Vui lòng nhập từ tiếng Anh.', 400);
+      let meaningVi = repairTextEncoding(String(body.meaningVi || '').trim());
+      if (!meaningVi) {
+        const translated = await geminiGenerate(
+          `Translate "${word}" to natural Vietnamese for English learners. Return JSON only: {"translation_vi":"meaning in Vietnamese"}`
+        );
+        meaningVi = translated.translation_vi || '(Chưa có nghĩa)';
+      }
+      const deck = decks.find((item) => item.id === body.deckId) || decks[0];
+      const created = {
+        id: `word-${Date.now()}`,
+        deckId: deck.id,
+        deckName: deck.name,
+        deckColor: deck.color,
+        word,
+        phonetic: body.phonetic || '',
+        partOfSpeech: body.partOfSpeech || '',
+        meaningVi,
+        exampleEn: body.exampleEn || '',
+        exampleVi: body.exampleVi || '',
+        source: body.source || 'manual',
+        repetitions: 0,
+        intervalDays: 0,
+        easeFactor: 2.5,
+        nextReviewAt: new Date().toISOString(),
+        correctCount: 0,
+        wrongCount: 0,
+        isDue: true,
+        createdAt: new Date().toISOString(),
+      };
+      words.push(created);
+      deck.word_count = (deck.word_count || 0) + 1;
+      deck.due_count = (deck.due_count || 0) + 1;
+      return ok(res, created, 201);
+    }
+    const vocabCheckMatch = path.match(/^\/vocab\/words\/([^/]+)\/check-meaning$/);
+    if (vocabCheckMatch && req.method === 'POST') {
+      const body = await readJson(req);
+      const word = words.find((item) => item.id === vocabCheckMatch[1]);
+      const reference = repairTextEncoding(String(body.referenceMeaning || word?.meaningVi || '').trim());
+      const userMeaning = repairTextEncoding(String(body.userMeaning || '').trim());
+      const sourceWord = repairTextEncoding(String(body.sourceWord || word?.word || '').trim());
+      if (!userMeaning) return error(res, 'Vui lòng nhập nghĩa tiếng Việt.', 400);
+      let grading;
+      try {
+        grading = await geminiGenerate(
+          `Grade a Vietnamese meaning for English word "${sourceWord || 'the word'}".\nReference meaning: "${reference}"\nUser meaning: "${userMeaning}"\nReturn JSON only: {"score":0-100,"verdict":"correct|partial|incorrect","semantic_vi_vi":0-100,"semantic_vi_en":0-100,"lexical_overlap":0-100,"engine":"gemini","feedback_vi":"Vietnamese feedback","reference_vietnamese":"${reference.replace(/"/g, "'")}"}`
+        );
+      } catch (err) {
+        grading = {
+          score: 0,
+          verdict: 'incorrect',
+          semantic_vi_vi: 0,
+          semantic_vi_en: 0,
+          lexical_overlap: 0,
+          engine: 'gemini',
+          feedback_vi: err.message,
+          reference_vietnamese: reference,
+        };
+      }
+      if (word) {
+        word.repetitions = grading.verdict === 'correct' ? word.repetitions + 1 : 0;
+      }
+      return ok(res, { grading, word: word || null });
+    }
+    const vocabDeleteMatch = path.match(/^\/vocab\/words\/([^/]+)$/);
+    if (vocabDeleteMatch && req.method === 'DELETE') {
+      const index = words.findIndex((item) => item.id === vocabDeleteMatch[1]);
+      if (index < 0) return error(res, 'Không tìm thấy từ vựng.', 404);
+      const deleted = words.splice(index, 1)[0];
+      const deck = decks.find((item) => item.id === deleted.deckId);
+      if (deck) {
+        deck.word_count = Math.max(0, (deck.word_count || 0) - 1);
+        deck.due_count = Math.max(0, (deck.due_count || 0) - 1);
+      }
+      return ok(res, { deletedId: deleted.id });
+    }
+    const vocabReviewMatch = path.match(/^\/vocab\/words\/([^/]+)\/review$/);
+    if (vocabReviewMatch && req.method === 'POST') {
+      const word = words.find((item) => item.id === vocabReviewMatch[1]);
+      if (!word) return error(res, 'Không tìm thấy từ vựng.', 404);
+      const body = await readJson(req);
+      const quality = Number(body.quality || 4);
+      word.repetitions = quality >= 3 ? word.repetitions + 1 : 0;
+      if (quality >= 3) word.correctCount += 1;
+      else word.wrongCount += 1;
+      word.nextReviewAt = new Date(Date.now() + (quality >= 3 ? 86400000 : 86400000)).toISOString();
+      return ok(res, word);
+    }
     if (path === '/vocab/import' && req.method === 'POST') {
       const body = await readJson(req);
-      const deckName = String(body.deckName || 'Buổi học mới').trim();
+      const deckName = repairTextEncoding(String(body.deckName || 'Buổi học mới').trim());
       const deckId = `deck-${Date.now()}`;
       const lines = String(body.text || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
       const created = [];
@@ -310,6 +412,17 @@ module.exports = async function handler(req, res) {
         const separator = line.includes('|') ? '|' : line.includes(',') ? ',' : null;
         const [word, ...meaningParts] = separator ? line.split(separator) : [line];
         if (!word?.trim()) continue;
+        let meaningVi = repairTextEncoding(meaningParts.join(separator === ',' ? ', ' : ' ').trim());
+        if (!meaningVi) {
+          try {
+            const translated = await geminiGenerate(
+              `Translate "${word.trim()}" to natural Vietnamese for English learners. Return JSON only: {"translation_vi":"meaning"}`
+            );
+            meaningVi = translated.translation_vi || '(Chưa có nghĩa)';
+          } catch (_) {
+            meaningVi = '(Chưa có nghĩa)';
+          }
+        }
         created.push({
           id: `word-${Date.now()}-${created.length}`,
           deckId,
@@ -318,7 +431,7 @@ module.exports = async function handler(req, res) {
           word: word.trim(),
           phonetic: '',
           partOfSpeech: '',
-          meaningVi: meaningParts.join(separator === ',' ? ', ' : ' ').trim() || '(Gemini chưa dịch)',
+          meaningVi,
           exampleEn: '',
           exampleVi: '',
           source: 'session-import',
