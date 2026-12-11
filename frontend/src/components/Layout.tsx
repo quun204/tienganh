@@ -50,9 +50,9 @@ export const Layout: React.FC<Props> = ({
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
-          <div className="brand-mark">LF</div>
+          <div className="brand-mark">VH</div>
           <div>
-            <h1>LinguaForge</h1>
+            <h1>Vy húiiiiii</h1>
             <span>Microservices · MVC · Gemini AI</span>
           </div>
         </div>
