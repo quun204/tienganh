@@ -1,0 +1,15 @@
+{
+  "name": "english-learning-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "English Learning Platform — Microservices + MVC Architecture with Google Gemini API",
+  "scripts": {
+    "dev": "powershell -ExecutionPolicy Bypass -File ./start-all.ps1",
+    "start:gateway": "npm --prefix services/api-gateway start",
+    "start:listening": "npm --prefix services/listening-service start",
+    "start:vocab": "npm --prefix services/vocab-service start",
+    "start:skills": "npm --prefix services/skills-service start",
+    "start:frontend": "npm --prefix frontend run dev",
+    "install:node": "npm --prefix services/api-gateway install && npm --prefix services/listening-service install && npm --prefix services/vocab-service install && npm --prefix services/skills-service install && npm --prefix frontend install"
+  }
+}

@@ -1,0 +1,84 @@
+services:
+  ai-local-service:
+    build: ./services/ai-local-service
+    ports:
+      - "5001:5001"
+    environment:
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-flash-latest}
+
+  listening-service:
+    build: ./services/listening-service
+    ports:
+      - "4001:4001"
+    environment:
+      - PORT=4001
+      - AI_SERVICE_URL=http://ai-local-service:5001
+    volumes:
+      - listening_data:/app/data
+    depends_on:
+      - ai-local-service
+
+  vocab-service:
+    build: ./services/vocab-service
+    ports:
+      - "4002:4002"
+    environment:
+      - PORT=4002
+      - AI_SERVICE_URL=http://ai-local-service:5001
+    volumes:
+      - vocab_data:/app/data
+    depends_on:
+      - ai-local-service
+
+  skills-service:
+    build: ./services/skills-service
+    ports:
+      - "4003:4003"
+    environment:
+      - PORT=4003
+      - AI_SERVICE_URL=http://ai-local-service:5001
+    volumes:
+      - skills_data:/app/data
+    depends_on:
+      - ai-local-service
+
+  toeic-service:
+    build: ./services/toeic-service
+    ports:
+      - "4004:4004"
+    environment:
+      - PORT=4004
+    volumes:
+      - toeic_data:/app/data
+
+  api-gateway:
+    build: ./services/api-gateway
+    ports:
+      - "4000:4000"
+    environment:
+      - GATEWAY_PORT=4000
+      - LISTENING_SERVICE_URL=http://listening-service:4001
+      - VOCAB_SERVICE_URL=http://vocab-service:4002
+      - SKILLS_SERVICE_URL=http://skills-service:4003
+      - TOEIC_SERVICE_URL=http://toeic-service:4004
+      - AI_SERVICE_URL=http://ai-local-service:5001
+    depends_on:
+      - listening-service
+      - vocab-service
+      - skills-service
+      - toeic-service
+      - ai-local-service
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:5173"
+    depends_on:
+      - api-gateway
+
+volumes:
+  listening_data:
+  vocab_data:
+  skills_data:
+  toeic_data:

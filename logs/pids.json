@@ -1,0 +1,37 @@
+﻿[
+    {
+        "Port":  5001,
+        "Pid":  19340,
+        "Name":  "gemini-ai-service"
+    },
+    {
+        "Port":  4001,
+        "Pid":  7540,
+        "Name":  "listening-service"
+    },
+    {
+        "Port":  4002,
+        "Pid":  29244,
+        "Name":  "vocab-service"
+    },
+    {
+        "Port":  4003,
+        "Pid":  20384,
+        "Name":  "skills-service"
+    },
+    {
+        "Port":  4004,
+        "Pid":  21516,
+        "Name":  "toeic-service"
+    },
+    {
+        "Port":  4000,
+        "Pid":  28008,
+        "Name":  "api-gateway"
+    },
+    {
+        "Port":  5173,
+        "Pid":  14924,
+        "Name":  "frontend"
+    }
+]

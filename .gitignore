@@ -1,0 +1,14 @@
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+dist/
+build/
+.env
+services/*/data/*.db
+services/*/data/*.db-wal
+services/*/data/*.db-shm
+services/*/data/uploads/*
+services/*/data/speaking-uploads/*
+!services/*/data/.gitkeep
+*.log
