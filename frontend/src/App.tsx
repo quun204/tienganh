@@ -4,6 +4,7 @@ import { AiStatusDrawer } from './components/AiStatusDrawer';
 import { GlobalSelectionTranslator } from './components/GlobalSelectionTranslator';
 import { Layout } from './components/Layout';
 import { DashboardPage } from './pages/DashboardPage';
+import { GamesPage } from './pages/GamesPage';
 import { ListeningPage } from './pages/ListeningPage';
 import { ReadingPage } from './pages/ReadingPage';
 import { SpeakingPage } from './pages/SpeakingPage';
@@ -76,6 +77,7 @@ export function App() {
         {activePage === 'speaking' && <SpeakingPage onToast={showToast} />}
         {activePage === 'reading' && <ReadingPage onToast={showToast} />}
         {activePage === 'writing' && <WritingPage onToast={showToast} />}
+        {activePage === 'games' && <GamesPage onToast={showToast} />}
       </Layout>
 
       <GlobalSelectionTranslator enabled={highlightTranslateEnabled} onToast={showToast} />

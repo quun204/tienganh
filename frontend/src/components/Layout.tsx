@@ -4,6 +4,7 @@ import {
   BookOpen,
   Cpu,
   FileText,
+  Gamepad2,
   Headphones,
   Languages,
   LayoutDashboard,
@@ -31,6 +32,7 @@ const NAV_ITEMS: Array<{ key: PageKey; label: string; icon: React.ReactNode; bad
   { key: 'speaking', label: 'Luyện Nói · Phát âm', icon: <Mic size={20} /> },
   { key: 'reading', label: 'Luyện Đọc hiểu', icon: <FileText size={20} /> },
   { key: 'writing', label: 'Luyện Viết · Chấm AI', icon: <PenTool size={20} /> },
+  { key: 'games', label: 'Trò chơi · Cờ Vua', icon: <Gamepad2 size={20} />, badge: 'NEW' },
 ];
 
 export const Layout: React.FC<Props> = ({

@@ -5,6 +5,7 @@ import {
   BookOpen,
   Cpu,
   FileText,
+  Gamepad2,
   Headphones,
   Mic,
   PenTool,
@@ -143,6 +144,13 @@ export const DashboardPage: React.FC<Props> = ({ summary, onNavigate, onRefresh,
               desc: 'Bôi đen từ/câu để Gemini dịch ngay, chấm đọc hiểu và đánh giá Writing theo 4 tiêu chí.',
               icon: <FileText size={20} color="#ea580c" />,
               cta: 'Mở Luyện Đọc',
+            },
+            {
+              key: 'games' as PageKey,
+              title: '7. Trò chơi — Cờ Vua Quốc Tế',
+              desc: 'Bàn cờ vua & quân cờ rõ nét, luật chuẩn FIDE (Nhập thành, Bắt tốt qua đường, Phong cấp) — đánh với AI hoặc 2 người.',
+              icon: <Gamepad2 size={20} color="#2563eb" />,
+              cta: 'Chơi Cờ Vua ngay',
             },
           ].map((item) => (
             <div
