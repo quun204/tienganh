@@ -133,6 +133,25 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     }),
+  deleteDeck: (id: string) =>
+    request<{ deletedId: string }>(`/api/vocab/decks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  syncVocab: (body: { decks: VocabDeck[]; words: VocabWord[] }) =>
+    request<{
+      decks: VocabDeck[];
+      words: VocabWord[];
+      addedDecks: number;
+      addedWords: number;
+      persisted: boolean;
+      provider: string;
+    }>('/api/vocab/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  getVocabStorageStatus: () =>
+    request<{ persistent: boolean; provider: string; deckCount: number; wordCount: number }>(
+      '/api/vocab/storage-status'
+    ),
   importVocabSession: (body: { deckName: string; description?: string; category?: string; color?: string; text: string }) =>
     request<{
       deck: VocabDeck;

@@ -1,3 +1,7 @@
+const { get: blobGet, put: blobPut } = require('@vercel/blob');
+
+const VOCAB_BLOB_PATH = 'vocab-store.json';
+
 const DEFAULT_STATUS = {
   config: {
     whisper_model: 'gemini-3-flash-preview',
@@ -39,20 +43,93 @@ const DEFAULT_STATUS = {
   },
 };
 
-const decks = [
-  {
-    id: 'deck-general',
-    name: 'Từ vựng tổng hợp',
-    description: 'Bộ từ vựng mặc định',
-    category: 'General',
-    color: '#2563eb',
-    word_count: 0,
-    due_count: 0,
-    mastered_count: 0,
-  },
-];
+const DEFAULT_DECK = {
+  id: 'deck-general',
+  name: 'Từ vựng tổng hợp',
+  description: 'Bộ từ vựng mặc định',
+  category: 'General',
+  color: '#2563eb',
+  word_count: 0,
+  due_count: 0,
+  mastered_count: 0,
+};
 
-const words = [];
+let memVocabState = {
+  decks: [{ ...DEFAULT_DECK }],
+  words: [],
+};
+
+function hasBlobStorage() {
+  return Boolean(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN);
+}
+
+function normalizeStateCounts(state) {
+  const safeDecks = Array.isArray(state?.decks) && state.decks.length ? state.decks.map((d) => ({ ...d })) : [{ ...DEFAULT_DECK }];
+  const safeWords = Array.isArray(state?.words) ? state.words.map((w) => ({ ...w })) : [];
+  const counts = new Map();
+  for (const w of safeWords) {
+    const c = counts.get(w.deckId) || { total: 0, mastered: 0 };
+    c.total += 1;
+    if ((w.repetitions || 0) >= 3) c.mastered += 1;
+    counts.set(w.deckId, c);
+  }
+  for (const d of safeDecks) {
+    const c = counts.get(d.id) || { total: 0, mastered: 0 };
+    d.word_count = c.total;
+    d.due_count = c.total;
+    d.mastered_count = c.mastered;
+  }
+  return { decks: safeDecks, words: safeWords };
+}
+
+async function loadVocabState() {
+  if (!hasBlobStorage()) {
+    return normalizeStateCounts(memVocabState);
+  }
+  try {
+    const result = await blobGet(VOCAB_BLOB_PATH, { access: 'private', useCache: false });
+    if (!result || result.statusCode !== 200 || !result.stream) {
+      return normalizeStateCounts(memVocabState);
+    }
+    const raw = await new Response(result.stream).text();
+    if (!raw.trim()) return normalizeStateCounts(memVocabState);
+    const parsed = JSON.parse(raw);
+    const normalized = normalizeStateCounts(parsed);
+    memVocabState = normalized;
+    return normalized;
+  } catch (err) {
+    // First-time cold read when vocab-store.json hasn't been created yet
+    if (err?.name === 'BlobNotFoundError' || /not found/i.test(String(err?.message || ''))) {
+      return normalizeStateCounts(memVocabState);
+    }
+    console.error('[vocab-blob-load]', err?.message || err);
+    return normalizeStateCounts(memVocabState);
+  }
+}
+
+async function saveVocabState(state) {
+  const normalized = normalizeStateCounts(state);
+  memVocabState = normalized;
+  if (!hasBlobStorage()) {
+    return { state: normalized, persisted: false };
+  }
+  await blobPut(
+    VOCAB_BLOB_PATH,
+    JSON.stringify({
+      decks: normalized.decks,
+      words: normalized.words,
+      updatedAt: new Date().toISOString(),
+    }),
+    {
+      access: 'private',
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      contentType: 'application/json',
+      cacheControlMaxAge: 0,
+    }
+  );
+  return { state: normalized, persisted: true };
+}
 
 const TOEIC_PART_META = [
   { part: 1, section: 'Listening', name: 'Part 1 · Mô tả tranh', shortName: 'Photographs', desc: 'Quan sát tranh, nghe 4 câu mô tả và chọn câu đúng nhất.', setCount: 1, questionCount: 1, attemptsCount: 0, avgScorePct: 0, bestScorePct: null },
@@ -168,6 +245,7 @@ function repairTextEncoding(text) {
 function ok(res, data, statusCode = 200) {
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
   res.end(JSON.stringify({ success: true, service: 'tienganhbyquan-api', data }));
 }
 
@@ -271,6 +349,7 @@ module.exports = async function handler(req, res) {
     if (path === '/health') return ok(res, { status: 'healthy', provider: 'gemini' });
     if (path === '/ai/status' && req.method === 'GET') return ok(res, DEFAULT_STATUS);
     if (path === '/dashboard/summary' && req.method === 'GET') {
+      const vocabState = await loadVocabState();
       const listeningAttempts = toeicAttempts.filter((a) => a.part <= 4);
       const readingAttempts = toeicAttempts.filter((a) => a.part >= 5);
       const listeningPct = listeningAttempts.length ? listeningAttempts.reduce((sum, a) => sum + a.scorePct, 0) / listeningAttempts.length : 0;
@@ -279,12 +358,26 @@ module.exports = async function handler(req, res) {
       const readingScore = readingAttempts.length ? Math.round(readingPct / 100 * 495 / 5) * 5 : 0;
       return ok(res, {
         listening: { lessonCount: 0, segmentCount: 0, masteredSegments: 0, avgScore: 0 },
-        vocab: { deckCount: decks.length, wordCount: words.length, dueToday: 0, masteredWords: 0 },
+        vocab: {
+          deckCount: vocabState.decks.length,
+          wordCount: vocabState.words.length,
+          dueToday: vocabState.words.length,
+          masteredWords: vocabState.words.filter((w) => (w.repetitions || 0) >= 3).length,
+        },
         skills: { speakingAttempts: 0, avgSpeakingScore: 0, readingAttempts: 0, avgReadingScore: 0, writingSubmissions: 0, avgWritingScore: 0 },
         toeic: { totalSets: toeicSets.length, totalAttempts: toeicAttempts.length, estimatedListening: listeningScore, estimatedReading: readingScore, estimatedTotal: listeningScore + readingScore },
         ai: DEFAULT_STATUS,
         services: [
           { key: 'gemini', name: 'gemini-ai-service', label: 'Gemini AI API', url: '/api/ai', port: 443, status: 'online', latencyMs: 0 },
+          {
+            key: 'storage',
+            name: 'vercel-blob-storage',
+            label: hasBlobStorage() ? 'Cloud Sync (Vercel Blob)' : 'Memory Fallback',
+            url: '/api/vocab',
+            port: 443,
+            status: hasBlobStorage() ? 'online' : 'degraded',
+            latencyMs: 0,
+          },
         ],
       });
     }
@@ -308,12 +401,162 @@ module.exports = async function handler(req, res) {
       );
       return ok(res, data);
     }
-    if (path === '/vocab/decks' && req.method === 'GET') return ok(res, decks);
-    if (path === '/vocab/words' && req.method === 'GET') return ok(res, words);
+    if (path === '/vocab/storage-status' && req.method === 'GET') {
+      const state = await loadVocabState();
+      return ok(res, {
+        persistent: hasBlobStorage(),
+        provider: hasBlobStorage() ? 'vercel-blob' : 'memory',
+        deckCount: state.decks.length,
+        wordCount: state.words.length,
+      });
+    }
+    if (path === '/vocab/decks' && req.method === 'GET') {
+      const state = await loadVocabState();
+      return ok(res, state.decks);
+    }
+    if (path === '/vocab/decks' && req.method === 'POST') {
+      const body = await readJson(req);
+      const name = repairTextEncoding(String(body.name || '').trim());
+      if (!name) return error(res, 'Tên bộ từ vựng không được để trống.', 400);
+      const state = await loadVocabState();
+      const created = {
+        id: `deck-${Date.now()}`,
+        name,
+        description: repairTextEncoding(String(body.description || '')),
+        category: body.category || 'Session',
+        color: body.color || '#2563eb',
+        word_count: 0,
+        due_count: 0,
+        mastered_count: 0,
+      };
+      state.decks.push(created);
+      await saveVocabState(state);
+      return ok(res, created, 201);
+    }
+    const deckDeleteMatch = path.match(/^\/vocab\/decks\/([^/]+)$/);
+    if (deckDeleteMatch && req.method === 'DELETE') {
+      const deckId = decodeURIComponent(deckDeleteMatch[1]);
+      const state = await loadVocabState();
+      const before = state.decks.length;
+      state.decks = state.decks.filter((d) => d.id !== deckId);
+      state.words = state.words.filter((w) => w.deckId !== deckId);
+      if (state.decks.length === 0) state.decks.push({ ...DEFAULT_DECK });
+      await saveVocabState(state);
+      return ok(res, { deletedId: deckId, removed: state.decks.length < before });
+    }
+    if (path === '/vocab/sync' && req.method === 'POST') {
+      const body = await readJson(req);
+      const incomingDecks = Array.isArray(body.decks) ? body.decks : [];
+      const incomingWords = Array.isArray(body.words) ? body.words : [];
+      const state = await loadVocabState();
+
+      // Map incoming deck IDs to cloud deck IDs (dedupe by id or case-insensitive name)
+      const deckIdMap = new Map();
+      let addedDecks = 0;
+
+      for (const rawDeck of incomingDecks) {
+        if (!rawDeck || !rawDeck.name) continue;
+        const cleanName = repairTextEncoding(String(rawDeck.name).trim());
+        const existingById = state.decks.find((d) => d.id === rawDeck.id);
+        const existingByName = state.decks.find((d) => d.name.trim().toLowerCase() === cleanName.toLowerCase());
+        const existing = existingById || existingByName;
+        if (existing) {
+          deckIdMap.set(rawDeck.id, existing.id);
+        } else {
+          const newId = rawDeck.id || `deck-${Date.now()}-${addedDecks}`;
+          state.decks.push({
+            id: newId,
+            name: cleanName,
+            description: repairTextEncoding(String(rawDeck.description || '')),
+            category: rawDeck.category || 'Session',
+            color: rawDeck.color || '#2563eb',
+            word_count: 0,
+            due_count: 0,
+            mastered_count: 0,
+          });
+          deckIdMap.set(rawDeck.id, newId);
+          addedDecks += 1;
+        }
+      }
+
+      const existingIds = new Set(state.words.map((w) => w.id));
+      const existingKeys = new Set(
+        state.words.map((w) => `${w.deckId}::${String(w.word || '').trim().toLowerCase()}`)
+      );
+      let addedWords = 0;
+
+      for (const rawWord of incomingWords) {
+        if (!rawWord || !rawWord.word) continue;
+        const cleanWord = repairTextEncoding(String(rawWord.word).trim());
+        if (!cleanWord) continue;
+        const mappedDeckId = deckIdMap.get(rawWord.deckId) || state.decks.find((d) => d.id === rawWord.deckId)?.id || state.decks[0].id;
+        const targetDeck = state.decks.find((d) => d.id === mappedDeckId) || state.decks[0];
+        const key = `${targetDeck.id}::${cleanWord.toLowerCase()}`;
+        if ((rawWord.id && existingIds.has(rawWord.id)) || existingKeys.has(key)) {
+          continue;
+        }
+
+        const cleanedForType = cleanWord
+          .replace(/^\s*\d+\s*[.)\-:]\s*/, '')
+          .replace(/\/[^/]+\//g, ' ')
+          .replace(/\[[^\]]*\]/g, ' ')
+          .replace(/\([^)]*\)/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const isPhrase = cleanedForType.split(/\s+/).filter(Boolean).length >= 2;
+        const posMatch = cleanWord.match(/\((n|v|adj|adv|prep|conj|pron|phr|n\/v|v\/n)\.?/i);
+
+        const newItem = {
+          id: rawWord.id || `word-${Date.now()}-${addedWords}`,
+          deckId: targetDeck.id,
+          deckName: targetDeck.name,
+          deckColor: targetDeck.color || '#2563eb',
+          word: cleanWord,
+          phonetic: rawWord.phonetic || '',
+          partOfSpeech: isPhrase ? 'phrase' : (posMatch ? posMatch[1] : (rawWord.partOfSpeech === 'phrase' ? '' : (rawWord.partOfSpeech || ''))),
+          meaningVi: repairTextEncoding(String(rawWord.meaningVi || '(Chưa có nghĩa)').trim()),
+          exampleEn: rawWord.exampleEn || '',
+          exampleVi: rawWord.exampleVi || '',
+          source: rawWord.source || 'sync',
+          repetitions: Number(rawWord.repetitions || 0),
+          intervalDays: Number(rawWord.intervalDays || 0),
+          easeFactor: Number(rawWord.easeFactor || 2.5),
+          nextReviewAt: rawWord.nextReviewAt || new Date().toISOString(),
+          correctCount: Number(rawWord.correctCount || 0),
+          wrongCount: Number(rawWord.wrongCount || 0),
+          isDue: true,
+          createdAt: rawWord.createdAt || new Date().toISOString(),
+        };
+        state.words.push(newItem);
+        existingIds.add(newItem.id);
+        existingKeys.add(key);
+        addedWords += 1;
+      }
+
+      const saved = await saveVocabState(state);
+      return ok(res, {
+        decks: saved.state.decks,
+        words: saved.state.words,
+        addedDecks,
+        addedWords,
+        persisted: saved.persisted,
+        provider: hasBlobStorage() ? 'vercel-blob' : 'memory',
+      });
+    }
+    if (path === '/vocab/words' && req.method === 'GET') {
+      const state = await loadVocabState();
+      const deckId = url.searchParams.get('deckId') || '';
+      const search = (url.searchParams.get('search') || '').trim().toLowerCase();
+      let list = state.words;
+      if (deckId) list = list.filter((w) => w.deckId === deckId);
+      if (search) list = list.filter((w) => `${w.word} ${w.meaningVi}`.toLowerCase().includes(search));
+      return ok(res, list);
+    }
     if (path === '/vocab/words' && req.method === 'POST') {
       const body = await readJson(req);
       const word = String(body.word || '').trim();
       if (!word) return error(res, 'Vui lòng nhập từ tiếng Anh.', 400);
+      const state = await loadVocabState();
       let meaningVi = repairTextEncoding(String(body.meaningVi || '').trim());
       if (!meaningVi) {
         const translated = await geminiGenerate(
@@ -321,7 +564,7 @@ module.exports = async function handler(req, res) {
         );
         meaningVi = translated.translation_vi || '(Chưa có nghĩa)';
       }
-      const deck = decks.find((item) => item.id === body.deckId) || decks[0];
+      const deck = state.decks.find((item) => item.id === body.deckId) || state.decks[0];
       const created = {
         id: `word-${Date.now()}`,
         deckId: deck.id,
@@ -343,15 +586,15 @@ module.exports = async function handler(req, res) {
         isDue: true,
         createdAt: new Date().toISOString(),
       };
-      words.push(created);
-      deck.word_count = (deck.word_count || 0) + 1;
-      deck.due_count = (deck.due_count || 0) + 1;
+      state.words.push(created);
+      await saveVocabState(state);
       return ok(res, created, 201);
     }
     const vocabCheckMatch = path.match(/^\/vocab\/words\/([^/]+)\/check-meaning$/);
     if (vocabCheckMatch && req.method === 'POST') {
       const body = await readJson(req);
-      const word = words.find((item) => item.id === vocabCheckMatch[1]);
+      const state = await loadVocabState();
+      const word = state.words.find((item) => item.id === vocabCheckMatch[1]);
       const reference = repairTextEncoding(String(body.referenceMeaning || word?.meaningVi || '').trim());
       const userMeaning = repairTextEncoding(String(body.userMeaning || '').trim());
       const sourceWord = repairTextEncoding(String(body.sourceWord || word?.word || '').trim());
@@ -374,42 +617,43 @@ module.exports = async function handler(req, res) {
         };
       }
       if (word) {
-        word.repetitions = grading.verdict === 'correct' ? word.repetitions + 1 : 0;
+        word.repetitions = grading.verdict === 'correct' ? (word.repetitions || 0) + 1 : 0;
+        await saveVocabState(state);
       }
       return ok(res, { grading, word: word || null });
     }
     const vocabDeleteMatch = path.match(/^\/vocab\/words\/([^/]+)$/);
     if (vocabDeleteMatch && req.method === 'DELETE') {
-      const index = words.findIndex((item) => item.id === vocabDeleteMatch[1]);
+      const state = await loadVocabState();
+      const index = state.words.findIndex((item) => item.id === vocabDeleteMatch[1]);
       if (index < 0) return error(res, 'Không tìm thấy từ vựng.', 404);
-      const deleted = words.splice(index, 1)[0];
-      const deck = decks.find((item) => item.id === deleted.deckId);
-      if (deck) {
-        deck.word_count = Math.max(0, (deck.word_count || 0) - 1);
-        deck.due_count = Math.max(0, (deck.due_count || 0) - 1);
-      }
+      const deleted = state.words.splice(index, 1)[0];
+      await saveVocabState(state);
       return ok(res, { deletedId: deleted.id });
     }
     const vocabReviewMatch = path.match(/^\/vocab\/words\/([^/]+)\/review$/);
     if (vocabReviewMatch && req.method === 'POST') {
-      const word = words.find((item) => item.id === vocabReviewMatch[1]);
+      const state = await loadVocabState();
+      const word = state.words.find((item) => item.id === vocabReviewMatch[1]);
       if (!word) return error(res, 'Không tìm thấy từ vựng.', 404);
       const body = await readJson(req);
       const quality = Number(body.quality || 4);
-      word.repetitions = quality >= 3 ? word.repetitions + 1 : 0;
-      if (quality >= 3) word.correctCount += 1;
-      else word.wrongCount += 1;
-      word.nextReviewAt = new Date(Date.now() + (quality >= 3 ? 86400000 : 86400000)).toISOString();
+      word.repetitions = quality >= 3 ? (word.repetitions || 0) + 1 : 0;
+      if (quality >= 3) word.correctCount = (word.correctCount || 0) + 1;
+      else word.wrongCount = (word.wrongCount || 0) + 1;
+      word.nextReviewAt = new Date(Date.now() + 86400000).toISOString();
+      await saveVocabState(state);
       return ok(res, word);
     }
     if (path === '/vocab/import' && req.method === 'POST') {
       const body = await readJson(req);
+      const state = await loadVocabState();
       const deckName = repairTextEncoding(String(body.deckName || 'Buổi học mới').trim());
       const deckId = `deck-${Date.now()}`;
       const lines = String(body.text || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
       const created = [];
       for (const line of lines) {
-        const separator = line.includes('|') ? '|' : line.includes(',') ? ',' : null;
+        const separator = line.includes('|') ? '|' : line.includes('\t') ? '\t' : line.includes(',') ? ',' : null;
         const [word, ...meaningParts] = separator ? line.split(separator) : [line];
         if (!word?.trim()) continue;
         let meaningVi = repairTextEncoding(meaningParts.join(separator === ',' ? ', ' : ' ').trim());
@@ -455,8 +699,8 @@ module.exports = async function handler(req, res) {
           createdAt: new Date().toISOString(),
         });
       }
-      created.forEach((word) => words.push(word));
-      decks.push({
+      created.forEach((word) => state.words.push(word));
+      state.decks.push({
         id: deckId,
         name: deckName,
         description: body.description || '',
@@ -466,7 +710,18 @@ module.exports = async function handler(req, res) {
         due_count: created.length,
         mastered_count: 0,
       });
-      return ok(res, { deck: decks.find((deck) => deck.id === deckId), createdCount: created.length, skippedCount: lines.length - created.length, words: created }, 201);
+      const saved = await saveVocabState(state);
+      return ok(
+        res,
+        {
+          deck: saved.state.decks.find((deck) => deck.id === deckId),
+          createdCount: created.length,
+          skippedCount: lines.length - created.length,
+          words: created,
+          persisted: saved.persisted,
+        },
+        201
+      );
     }
     if (path === '/toeic/overview' && req.method === 'GET') {
       const listeningAttempts = toeicAttempts.filter((a) => a.part <= 4);

@@ -11,5 +11,8 @@
     "start:skills": "npm --prefix services/skills-service start",
     "start:frontend": "npm --prefix frontend run dev",
     "install:node": "npm --prefix services/api-gateway install && npm --prefix services/listening-service install && npm --prefix services/vocab-service install && npm --prefix services/skills-service install && npm --prefix frontend install"
+  },
+  "dependencies": {
+    "@vercel/blob": "^2.9.0"
   }
 }

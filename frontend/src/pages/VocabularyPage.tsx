@@ -5,6 +5,8 @@ import {
   Check,
   CheckCircle2,
   ClipboardCheck,
+  Cloud,
+  CloudUpload,
   Layers,
   Loader2,
   MessageSquareText,
@@ -200,6 +202,8 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
 
   // Add single word form
   const [showAddForm, setShowAddForm] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState<{ persistent: boolean; provider: string } | null>(null);
+  const [syncingCloud, setSyncingCloud] = useState(false);
   const [newWord, setNewWord] = useState('');
   const [newPhonetic, setNewPhonetic] = useState('');
   const [newPos, setNewPos] = useState('n.');
@@ -221,28 +225,98 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
   const autoSpeakRunId = useRef(0);
   const autoSpeakTimerRef = useRef<number | null>(null);
 
-  const loadData = async () => {
+  const loadData = async (autoPushLocal = true) => {
     try {
-      const [d, w] = await Promise.all([api.getDecks(), api.getWords()]);
+      const [cloudDecks, cloudWords, storageInfo] = await Promise.all([
+        api.getDecks(),
+        api.getWords(),
+        api.getVocabStorageStatus().catch(() => null),
+      ]);
+      if (storageInfo) {
+        setCloudStatus({ persistent: storageInfo.persistent, provider: storageInfo.provider });
+      }
+
       const stored = readStoredVocab();
+      const cloudWordIds = new Set(cloudWords.map((w) => w.id));
+      const cloudDeckNames = new Set(cloudDecks.map((d) => d.name.trim().toLowerCase()));
+      const hasLocalOnlyDecks = stored.decks.some(
+        (d) => !cloudDecks.some((cd) => cd.id === d.id) && !cloudDeckNames.has(d.name.trim().toLowerCase())
+      );
+      const hasLocalOnlyWords = stored.words.some((w) => !cloudWordIds.has(w.id));
 
-      const mergedDecks: VocabDeck[] = [...d];
-      for (const deck of stored.decks) {
-        if (!mergedDecks.some((item) => item.id === deck.id)) mergedDecks.push(deck);
+      // Automatically upload any sessions/words sitting only in this browser's localStorage to Cloud Storage
+      if (autoPushLocal && (hasLocalOnlyDecks || hasLocalOnlyWords) && (stored.decks.length > 0 || stored.words.length > 0)) {
+        setSyncingCloud(true);
+        try {
+          const synced = await api.syncVocab({ decks: stored.decks, words: stored.words });
+          saveStoredVocab(synced.decks, synced.words);
+          setDecks(synced.decks);
+          setAllWords(synced.words);
+          setCloudStatus({ persistent: synced.persisted, provider: synced.provider });
+          if (synced.addedDecks > 0 || synced.addedWords > 0) {
+            onToast(
+              `Đã tự động đồng bộ ${synced.addedDecks} buổi (${synced.addedWords} từ) lên Cloud! Mọi người vào web đều sẽ thấy.`
+            );
+          }
+          return;
+        } catch (syncErr: any) {
+          console.warn('Auto cloud sync skipped:', syncErr?.message || syncErr);
+        } finally {
+          setSyncingCloud(false);
+        }
       }
 
-      const mergedWords: VocabWord[] = [...w];
-      for (const word of stored.words) {
-        if (!mergedWords.some((item) => item.id === word.id)) mergedWords.push(word);
+      // Authoritative cloud state (fallback merge only if backend is non-persistent memory)
+      if (storageInfo?.persistent) {
+        saveStoredVocab(cloudDecks, cloudWords);
+        setDecks(cloudDecks);
+        setAllWords(cloudWords);
+      } else {
+        const mergedDecks: VocabDeck[] = [...cloudDecks];
+        for (const deck of stored.decks) {
+          if (!mergedDecks.some((item) => item.id === deck.id)) mergedDecks.push(deck);
+        }
+        const mergedWords: VocabWord[] = [...cloudWords];
+        for (const word of stored.words) {
+          if (!mergedWords.some((item) => item.id === word.id)) mergedWords.push(word);
+        }
+        setDecks(mergedDecks);
+        setAllWords(mergedWords);
       }
-
-      setDecks(mergedDecks);
-      setAllWords(mergedWords);
     } catch (err: any) {
       const stored = readStoredVocab();
       setDecks(stored.decks);
       setAllWords(stored.words);
       onToast(`Lỗi tải từ vựng: ${err.message}`);
+    }
+  };
+
+  const handleManualSync = async () => {
+    setSyncingCloud(true);
+    try {
+      const stored = readStoredVocab();
+      const mergedDecks = [...decks];
+      for (const d of stored.decks) {
+        if (!mergedDecks.some((item) => item.id === d.id)) mergedDecks.push(d);
+      }
+      const mergedWords = [...allWords];
+      for (const w of stored.words) {
+        if (!mergedWords.some((item) => item.id === w.id)) mergedWords.push(w);
+      }
+      const synced = await api.syncVocab({ decks: mergedDecks, words: mergedWords });
+      saveStoredVocab(synced.decks, synced.words);
+      setDecks(synced.decks);
+      setAllWords(synced.words);
+      setCloudStatus({ persistent: synced.persisted, provider: synced.provider });
+      onToast(
+        synced.addedWords > 0 || synced.addedDecks > 0
+          ? `Đã đồng bộ thêm ${synced.addedDecks} buổi và ${synced.addedWords} từ lên Cloud!`
+          : `Cloud đã đồng bộ đầy đủ (${synced.words.length} từ · ${synced.decks.length} bộ)!`
+      );
+    } catch (err: any) {
+      onToast(`Lỗi đồng bộ Cloud: ${err.message}`);
+    } finally {
+      setSyncingCloud(false);
     }
   };
 
@@ -525,17 +599,22 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
     }
   };
 
-  const handleDeleteSession = (deckId: string, deckName: string) => {
-    if (!window.confirm(`Xóa buổi học "${deckName}" khỏi danh sách đã lưu trên máy này?`)) return;
-    const stored = readStoredVocab();
-    saveStoredVocab(
-      stored.decks.filter((d) => d.id !== deckId),
-      stored.words.filter((w) => w.deckId !== deckId)
-    );
-    setDecks((prev) => prev.filter((d) => d.id !== deckId));
-    setAllWords((prev) => prev.filter((w) => w.deckId !== deckId));
-    if (selectedSessionId === deckId) setSelectedSessionId('');
-    onToast(`Đã xóa buổi "${deckName}".`);
+  const handleDeleteSession = async (deckId: string, deckName: string) => {
+    if (!window.confirm(`Xóa buổi học "${deckName}" trên Cloud cho tất cả mọi người?`)) return;
+    try {
+      await api.deleteDeck(deckId).catch(() => null);
+      const stored = readStoredVocab();
+      saveStoredVocab(
+        stored.decks.filter((d) => d.id !== deckId),
+        stored.words.filter((w) => w.deckId !== deckId)
+      );
+      setDecks((prev) => prev.filter((d) => d.id !== deckId));
+      setAllWords((prev) => prev.filter((w) => w.deckId !== deckId));
+      if (selectedSessionId === deckId) setSelectedSessionId('');
+      onToast(`Đã xóa buổi "${deckName}" khỏi Cloud.`);
+    } catch (err: any) {
+      onToast(`Lỗi xóa buổi học: ${err.message}`);
+    }
   };
 
   const handleImportSession = async (e: React.FormEvent) => {
@@ -694,7 +773,27 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
             Chọn học <strong>Tất cả từ vựng</strong> hoặc <strong>Từ vựng theo buổi</strong>, rồi chọn chế độ học rõ ràng: Flashcard, Từ đơn, Cụm từ hoặc Kiểm tra.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleManualSync}
+            disabled={syncingCloud}
+            title="Đồng bộ tất cả buổi học & từ vựng lên Cloud dùng chung cho mọi người"
+          >
+            {syncingCloud ? (
+              <Loader2 size={16} className="spin" />
+            ) : cloudStatus?.persistent ? (
+              <Cloud size={16} color="#15803d" />
+            ) : (
+              <CloudUpload size={16} color="#2563eb" />
+            )}
+            {syncingCloud
+              ? ' Đang đồng bộ...'
+              : cloudStatus?.persistent
+                ? ' Cloud đã đồng bộ'
+                : ' Đồng bộ Cloud'}
+          </button>
           <button
             type="button"
             className={`btn ${showImportForm ? 'btn-secondary' : 'btn-teal'}`}
