@@ -211,12 +211,15 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
   const [studyQueue, setStudyQueue] = useState<VocabWord[]>([]);
   const [studyIdx, setStudyIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
+  const [autoReadEnabled, setAutoReadEnabled] = useState(true);
   const [quizAnswer, setQuizAnswer] = useState('');
   const [quizChecking, setQuizChecking] = useState(false);
   const [quizResult, setQuizResult] = useState<MeaningGrading | null>(null);
   const [exactResult, setExactResult] = useState<ExactComparison | null>(null);
 
   const studyWorkspaceRef = useRef<HTMLDivElement | null>(null);
+  const autoSpeakRunId = useRef(0);
+  const autoSpeakTimerRef = useRef<number | null>(null);
 
   const loadData = async () => {
     try {
@@ -243,13 +246,22 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
     }
   };
 
+  const stopAutoSpeak = () => {
+    autoSpeakRunId.current += 1;
+    if (autoSpeakTimerRef.current !== null) {
+      window.clearTimeout(autoSpeakTimerRef.current);
+      autoSpeakTimerRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  };
+
   useEffect(() => {
     loadData();
     return () => {
       sessionRunId.current += 1;
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      stopAutoSpeak();
     };
   }, []);
 
@@ -338,9 +350,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
 
   const handleStopAudio = () => {
     sessionRunId.current += 1;
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
+    stopAutoSpeak();
     setSessionPlaying(false);
   };
 
@@ -349,9 +359,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
       onToast('Chưa có từ nào trong mục này để nghe.');
       return;
     }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
+    stopAutoSpeak();
     setSessionPlaying(true);
     const runId = ++sessionRunId.current;
     const shuffled = shuffleArray(list);
@@ -370,24 +378,95 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
     playNext();
   };
 
-  const getNextRandomCard = () => {
+  const getNextCard = () => {
     if (studyQueue.length <= 1) {
       setStudyIdx(0);
       return;
     }
-    setStudyIdx((prev) => {
-      let next = prev;
-      while (next === prev) next = Math.floor(Math.random() * studyQueue.length);
-      return next;
-    });
+    setStudyIdx((prev) => (prev + 1) % studyQueue.length);
+  };
+
+  const advanceFlashcard = () => {
+    setFlipped(false);
+    getNextCard();
   };
 
   const advanceQuiz = () => {
-    getNextRandomCard();
+    getNextCard();
     setQuizAnswer('');
     setQuizResult(null);
     setExactResult(null);
   };
+
+  // Auto-read every newly displayed word 2 times with a 2-second pause between reads
+  useEffect(() => {
+    if (!autoReadEnabled || !showStudyArea || sessionPlaying) return;
+    if (studyMode !== 'flashcard' && studyMode !== 'quiz') return;
+    if (!currentCard) return;
+
+    stopAutoSpeak();
+    const runId = autoSpeakRunId.current;
+    const spokenText = cleanWordForClassification(currentCard.word) || currentCard.word;
+
+    const startTimer = window.setTimeout(() => {
+      if (runId !== autoSpeakRunId.current) return;
+      speakEnglish(spokenText, 0.9, () => {
+        if (runId !== autoSpeakRunId.current) return;
+        autoSpeakTimerRef.current = window.setTimeout(() => {
+          if (runId !== autoSpeakRunId.current) return;
+          speakEnglish(spokenText, 0.9);
+        }, 2000);
+      });
+    }, 120);
+
+    return () => {
+      window.clearTimeout(startTimer);
+      if (autoSpeakTimerRef.current !== null) {
+        window.clearTimeout(autoSpeakTimerRef.current);
+        autoSpeakTimerRef.current = null;
+      }
+      autoSpeakRunId.current += 1;
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, [currentCard?.id, studyIdx, studyMode, showStudyArea, autoReadEnabled, sessionPlaying]);
+
+  // Press Right Arrow (→) to move to the next word cleanly in Flashcard & Quiz modes
+  useEffect(() => {
+    if (!showStudyArea || (studyMode !== 'flashcard' && studyMode !== 'quiz')) return;
+    if (showImportForm || showAddForm || studyQueue.length === 0) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'ArrowRight' || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+      const target = e.target as HTMLInputElement | HTMLTextAreaElement | null;
+      const isTextField = Boolean(target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'));
+
+      if (isTextField && target) {
+        // In Quiz input: allow normal cursor movement if still editing in the middle of text before grading
+        const isAtEnd =
+          target.selectionStart === null ||
+          (target.selectionStart === target.value.length && target.selectionEnd === target.value.length);
+        if (studyMode === 'quiz' && !quizResult && target.value.length > 0 && !isAtEnd) {
+          return;
+        }
+        // Ignore ArrowRight when typing inside the search input
+        if (target.placeholder?.toLowerCase().includes('tìm')) {
+          return;
+        }
+      }
+
+      e.preventDefault();
+      if (studyMode === 'flashcard') {
+        advanceFlashcard();
+      } else {
+        advanceQuiz();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showStudyArea, studyMode, showImportForm, showAddForm, studyQueue.length, quizResult]);
 
   const handleAutoTranslate = async () => {
     if (!newWord.trim()) return;
@@ -500,8 +579,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
     if (!currentCard) return;
     try {
       await api.reviewWord(currentCard.id, quality).catch(() => null);
-      setFlipped(false);
-      getNextRandomCard();
+      advanceFlashcard();
     } catch (err: any) {
       onToast(`Lỗi cập nhật SRS: ${err.message}`);
     }
@@ -1030,23 +1108,38 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                   ))}
                 </div>
 
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    setStudyQueue(shuffleArray(activeInteractiveWords));
-                    setStudyIdx(0);
-                    setFlipped(false);
-                  }}
-                >
-                  <Shuffle size={15} /> Trộn thẻ
-                </button>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${autoReadEnabled ? 'btn-teal' : 'btn-secondary'}`}
+                    onClick={() => {
+                      setAutoReadEnabled((v) => {
+                        if (v) stopAutoSpeak();
+                        return !v;
+                      });
+                    }}
+                    title="Tự động đọc 2 lần (cách nhau 2 giây) mỗi khi hiện từ mới"
+                  >
+                    <Volume2 size={15} /> Tự đọc 2× (2s): {autoReadEnabled ? 'BẬT' : 'TẮT'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setStudyQueue(shuffleArray(activeInteractiveWords));
+                      setStudyIdx(0);
+                      setFlipped(false);
+                    }}
+                  >
+                    <Shuffle size={15} /> Trộn thẻ
+                  </button>
+                </div>
               </div>
 
               {currentCard ? (
                 <>
                   <div style={{ textAlign: 'center', fontSize: 14.5, color: 'var(--text-muted)' }}>
-                    Thẻ {studyIdx + 1} / {studyQueue.length} · Bấm vào thẻ để lật xem nghĩa
+                    Thẻ {studyIdx + 1} / {studyQueue.length} · Bấm vào thẻ để lật · Nhấn phím <strong>→</strong> để sang từ tiếp theo
                   </div>
 
                   <div className="flashcard" onClick={() => setFlipped((f) => !f)}>
@@ -1104,6 +1197,10 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                       Rất dễ
                     </button>
                   </div>
+
+                  <button type="button" className="btn btn-secondary" onClick={advanceFlashcard}>
+                    Từ tiếp theo (→)
+                  </button>
                 </>
               ) : (
                 <div className="card" style={{ textAlign: 'center', padding: 36 }}>
@@ -1205,19 +1302,34 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                   ))}
                 </div>
 
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => {
-                    setStudyQueue(shuffleArray(activeInteractiveWords));
-                    setStudyIdx(0);
-                    setQuizAnswer('');
-                    setQuizResult(null);
-                    setExactResult(null);
-                  }}
-                >
-                  <Shuffle size={15} /> Trộn câu hỏi
-                </button>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${autoReadEnabled ? 'btn-teal' : 'btn-secondary'}`}
+                    onClick={() => {
+                      setAutoReadEnabled((v) => {
+                        if (v) stopAutoSpeak();
+                        return !v;
+                      });
+                    }}
+                    title="Tự động đọc 2 lần (cách nhau 2 giây) mỗi khi hiện từ mới"
+                  >
+                    <Volume2 size={15} /> Tự đọc 2× (2s): {autoReadEnabled ? 'BẬT' : 'TẮT'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      setStudyQueue(shuffleArray(activeInteractiveWords));
+                      setStudyIdx(0);
+                      setQuizAnswer('');
+                      setQuizResult(null);
+                      setExactResult(null);
+                    }}
+                  >
+                    <Shuffle size={15} /> Trộn câu hỏi
+                  </button>
+                </div>
               </div>
 
               {currentCard ? (
@@ -1250,7 +1362,9 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                   </div>
 
                   <div style={{ marginTop: 10 }}>
-                    <label className="label">Nhập nghĩa tiếng Việt (nhấn Enter để chấm · nhấn Enter lần nữa để qua từ mới)</label>
+                    <label className="label">
+                      Nhập nghĩa tiếng Việt (nhấn <strong>Enter</strong> để chấm · nhấn <strong>→</strong> hoặc <strong>Enter</strong> lần nữa để sang từ tiếp theo)
+                    </label>
                     <input
                       className="input"
                       value={quizAnswer}
@@ -1278,7 +1392,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                       {quizChecking ? <Loader2 size={16} className="spin" /> : <Check size={16} />} Kiểm tra nghĩa
                     </button>
                     <button type="button" className="btn btn-secondary" onClick={advanceQuiz}>
-                      Từ tiếp theo →
+                      Từ tiếp theo (→)
                     </button>
                   </div>
 
