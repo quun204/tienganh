@@ -84,6 +84,7 @@ class VocabController {
       const word = VocabWordModel.create({
         deckId: deck.id,
         word: item.word,
+        partOfSpeech: /\s/.test(item.word.trim()) ? 'phrase' : '',
         meaningVi,
         source: 'session-import',
       });

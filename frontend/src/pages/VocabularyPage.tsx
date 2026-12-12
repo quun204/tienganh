@@ -19,6 +19,7 @@ interface Props {
 }
 
 type VocabTab = 'list' | 'flashcard' | 'ai-quiz' | 'sessions';
+type StudyContentType = 'all' | 'single' | 'phrase';
 
 const VOCAB_STORAGE_KEY = 'vyhui-vocab-sessions';
 
@@ -133,6 +134,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
   const [sessionText, setSessionText] = useState('');
   const [importingSession, setImportingSession] = useState(false);
   const [sessionPlaying, setSessionPlaying] = useState(false);
+  const [studyContentType, setStudyContentType] = useState<StudyContentType>('all');
   const sessionRunId = useRef(0);
 
   // Add Word modal state
@@ -218,10 +220,26 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
     loadData();
   }, [selectedDeckId, search]);
 
+  const studyWordsByType = words.filter((word) => {
+    if (studyContentType === 'all') return true;
+    const isPhrase = word.partOfSpeech === 'phrase' || /\s/.test(word.word.trim());
+    return studyContentType === 'phrase' ? isPhrase : !isPhrase;
+  });
+
+  useEffect(() => {
+    if (tab === 'flashcard' || tab === 'ai-quiz') {
+      shuffleStudyWords(studyWordsByType);
+      setFlipped(false);
+      setQuizAnswer('');
+      setQuizResult(null);
+      setExactResult(null);
+    }
+  }, [studyContentType, selectedDeckId]);
+
   const currentWord =
     tab === 'flashcard' || tab === 'ai-quiz'
-      ? studyWords[studyIdx] || studyWords[0] || words[cardIdx] || words[0] || null
-      : words[cardIdx] || words[0] || null;
+      ? studyWords[studyIdx] || studyWords[0] || studyWordsByType[cardIdx] || studyWordsByType[0] || null
+      : studyWordsByType[cardIdx] || studyWordsByType[0] || null;
 
   const handleAutoTranslate = async () => {
     if (!newWord.trim()) return;
@@ -316,14 +334,14 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
   };
 
   const handlePlaySession = () => {
-    if (!words.length) {
-      onToast('Buổi học này chưa có từ để nghe.');
+    if (!studyWordsByType.length) {
+      onToast(studyContentType === 'all' ? 'Buổi học này chưa có từ để nghe.' : 'Không có nội dung phù hợp với chế độ đã chọn.');
       return;
     }
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     setSessionPlaying(true);
     const runId = ++sessionRunId.current;
-    const shuffled = [...words];
+    const shuffled = [...studyWordsByType];
     for (let i = shuffled.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
@@ -395,7 +413,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
               className={`tab-btn ${tab === 'flashcard' ? 'active' : ''}`}
               onClick={() => {
                 setTab('flashcard');
-                shuffleStudyWords(words);
+                shuffleStudyWords(studyWordsByType);
                 setFlipped(false);
               }}
             >
@@ -406,7 +424,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
               className={`tab-btn ${tab === 'ai-quiz' ? 'active' : ''}`}
               onClick={() => {
                 setTab('ai-quiz');
-                shuffleStudyWords(words);
+                shuffleStudyWords(studyWordsByType);
                 setQuizResult(null);
                 setExactResult(null);
                 setQuizAnswer('');
@@ -454,7 +472,47 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
       </div>
 
       {tab === 'sessions' && (
-        <div className="grid-2" style={{ alignItems: 'start' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+            <div>
+              <strong>Chọn nội dung học trong buổi</strong>
+              <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 3 }}>
+                Áp dụng cho danh sách, nghe ngẫu nhiên và flashcard/quiz
+              </div>
+            </div>
+            <div className="tabs" aria-label="Chế độ nội dung buổi học">
+              {([
+                ['all', 'Tất cả'],
+                ['single', 'Từ đơn'],
+                ['phrase', 'Cụm từ'],
+              ] as Array<[StudyContentType, string]>).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`tab-btn ${studyContentType === value ? 'active' : ''}`}
+                  onClick={() => {
+                    setStudyContentType(value);
+                    const nextWords = words.filter((word) => {
+                      if (value === 'all') return true;
+                      const isPhrase = word.partOfSpeech === 'phrase' || /\s/.test(word.word.trim());
+                      return value === 'phrase' ? isPhrase : !isPhrase;
+                    });
+                    shuffleStudyWords(nextWords);
+                    setFlipped(false);
+                    setQuizAnswer('');
+                    setQuizResult(null);
+                    setExactResult(null);
+                    sessionRunId.current += 1;
+                    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+                    setSessionPlaying(false);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid-2" style={{ alignItems: 'start' }}>
           <form className="card" onSubmit={handleImportSession} style={{ background: '#fcfdff', borderColor: '#bfdbfe' }}>
             <div className="card-header">
               <h3 className="card-title">Thêm buổi học mới</h3>
@@ -506,9 +564,9 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
               )}
             </div>
             {selectedDeckId ? (
-              words.length ? (
+              studyWordsByType.length ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {words.map((w) => (
+                  {studyWordsByType.map((w) => (
                     <div
                       key={w.id}
                       style={{
@@ -533,12 +591,17 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                   ))}
                 </div>
               ) : (
-                <p style={{ color: 'var(--text-muted)' }}>Buổi học này chưa có từ vựng.</p>
+                <p style={{ color: 'var(--text-muted)' }}>
+                  {studyContentType === 'all'
+                    ? 'Buổi học này chưa có từ vựng.'
+                    : 'Không có nội dung phù hợp với chế độ đã chọn.'}
+                </p>
               )
             ) : (
               <p style={{ color: 'var(--text-muted)' }}>Chọn một buổi ở thanh bộ từ phía trên hoặc import buổi mới.</p>
             )}
           </div>
+        </div>
         </div>
       )}
 

@@ -430,7 +430,7 @@ module.exports = async function handler(req, res) {
           deckColor: '#2563eb',
           word: word.trim(),
           phonetic: '',
-          partOfSpeech: '',
+          partOfSpeech: /\s/.test(word.trim()) ? 'phrase' : '',
           meaningVi,
           exampleEn: '',
           exampleVi: '',
