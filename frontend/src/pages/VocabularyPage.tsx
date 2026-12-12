@@ -30,6 +30,84 @@ interface Props {
 type ScopeMode = 'all' | 'sessions';
 type StudyMode = 'flashcard' | 'single' | 'phrase' | 'quiz';
 type ContentSubFilter = 'all' | 'single' | 'phrase';
+type QuizFormat = 'mcq' | 'typing';
+type McqDirection = 'en-vi' | 'vi-en';
+
+interface McqOption {
+  id: string;
+  label: string;
+  isCorrect: boolean;
+}
+
+const FALLBACK_VI_MEANINGS = [
+  'sự cải tiến, đổi mới',
+  'lịch trình công tác',
+  'bản hợp đồng lao động',
+  'thông báo nội bộ',
+  'chi phí vận chuyển',
+  'khách hàng tiềm năng',
+];
+
+const FALLBACK_EN_WORDS = [
+  'schedule',
+  'contract',
+  'invoice',
+  'shipment',
+  'candidate',
+  'deadline',
+];
+
+function buildMcqOptions(
+  target: VocabWord,
+  primaryPool: VocabWord[],
+  fallbackPool: VocabWord[],
+  direction: McqDirection
+): McqOption[] {
+  const getLabel = (w: VocabWord) =>
+    direction === 'en-vi' ? (w.meaningVi || '').trim() : cleanWordForClassification(w.word) || w.word.trim();
+
+  const correctLabel = getLabel(target) || (direction === 'en-vi' ? '(Chưa có nghĩa)' : target.word);
+  const usedNorms = new Set<string>([normalizeMeaning(correctLabel)]);
+  const targetIsPhrase = isPhraseWord(target);
+
+  const distractors: McqOption[] = [];
+
+  const tryAddFrom = (candidates: VocabWord[]) => {
+    for (const cand of shuffleArray(candidates)) {
+      if (distractors.length >= 3) break;
+      if (cand.id === target.id) continue;
+      const lbl = getLabel(cand);
+      const norm = normalizeMeaning(lbl);
+      if (!lbl || !norm || usedNorms.has(norm)) continue;
+      usedNorms.add(norm);
+      distractors.push({ id: cand.id, label: lbl, isCorrect: false });
+    }
+  };
+
+  // 1. Same type (single/phrase) inside current session/scope
+  tryAddFrom(primaryPool.filter((w) => isPhraseWord(w) === targetIsPhrase));
+  // 2. Any word inside current session/scope
+  if (distractors.length < 3) tryAddFrom(primaryPool);
+  // 3. Same type across all words
+  if (distractors.length < 3) tryAddFrom(fallbackPool.filter((w) => isPhraseWord(w) === targetIsPhrase));
+  // 4. Any word across all words
+  if (distractors.length < 3) tryAddFrom(fallbackPool);
+  // 5. Generic fallbacks if user has < 4 words total
+  const genericList = direction === 'en-vi' ? FALLBACK_VI_MEANINGS : FALLBACK_EN_WORDS;
+  for (let i = 0; i < genericList.length && distractors.length < 3; i++) {
+    const lbl = genericList[i];
+    const norm = normalizeMeaning(lbl);
+    if (!usedNorms.has(norm)) {
+      usedNorms.add(norm);
+      distractors.push({ id: `fallback-${i}`, label: lbl, isCorrect: false });
+    }
+  }
+
+  return shuffleArray([
+    { id: target.id, label: correctLabel, isCorrect: true },
+    ...distractors.slice(0, 3),
+  ]);
+}
 
 const VOCAB_STORAGE_KEY = 'vyhui-vocab-sessions';
 
@@ -216,6 +294,11 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
   const [studyIdx, setStudyIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [autoReadEnabled, setAutoReadEnabled] = useState(true);
+  const [quizFormat, setQuizFormat] = useState<QuizFormat>('mcq');
+  const [mcqDirection, setMcqDirection] = useState<McqDirection>('en-vi');
+  const [mcqSelectedIdx, setMcqSelectedIdx] = useState<number | null>(null);
+  const [mcqStats, setMcqStats] = useState({ correct: 0, total: 0, streak: 0 });
+  const [autoNextOnCorrect, setAutoNextOnCorrect] = useState(true);
   const [quizAnswer, setQuizAnswer] = useState('');
   const [quizChecking, setQuizChecking] = useState(false);
   const [quizResult, setQuizResult] = useState<MeaningGrading | null>(null);
@@ -224,6 +307,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
   const studyWorkspaceRef = useRef<HTMLDivElement | null>(null);
   const autoSpeakRunId = useRef(0);
   const autoSpeakTimerRef = useRef<number | null>(null);
+  const mcqAutoNextTimerRef = useRef<number | null>(null);
 
   const loadData = async (autoPushLocal = true) => {
     try {
@@ -331,11 +415,19 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
     }
   };
 
+  const clearMcqTimer = () => {
+    if (mcqAutoNextTimerRef.current !== null) {
+      window.clearTimeout(mcqAutoNextTimerRef.current);
+      mcqAutoNextTimerRef.current = null;
+    }
+  };
+
   useEffect(() => {
     loadData();
     return () => {
       sessionRunId.current += 1;
       stopAutoSpeak();
+      clearMcqTimer();
     };
   }, []);
 
@@ -411,13 +503,21 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
 
   // Keep flashcard / quiz queue synchronized whenever scope, session, or sub-filter changes
   useEffect(() => {
+    clearMcqTimer();
     setStudyQueue(shuffleArray(activeInteractiveWords));
     setStudyIdx(0);
     setFlipped(false);
+    setMcqSelectedIdx(null);
     setQuizAnswer('');
     setQuizResult(null);
     setExactResult(null);
   }, [scopeMode, selectedSessionId, contentSubFilter, interactiveWordIdsKey]);
+
+  useEffect(() => {
+    if (studyMode !== 'quiz') {
+      clearMcqTimer();
+    }
+  }, [studyMode]);
 
   const currentCard = studyQueue[studyIdx] || studyQueue[0] || null;
   const showStudyArea = scopeMode === 'all' || Boolean(selectedSessionId);
@@ -466,16 +566,53 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
   };
 
   const advanceQuiz = () => {
+    clearMcqTimer();
     getNextCard();
+    setMcqSelectedIdx(null);
     setQuizAnswer('');
     setQuizResult(null);
     setExactResult(null);
+  };
+
+  const mcqOptions = useMemo<McqOption[]>(() => {
+    if (!currentCard || studyMode !== 'quiz' || quizFormat !== 'mcq') return [];
+    return buildMcqOptions(currentCard, scopedWords, allWords, mcqDirection);
+  }, [currentCard?.id, studyIdx, studyMode, quizFormat, mcqDirection, scopedWords, allWords]);
+
+  const handleSelectMcqOption = (optIdx: number) => {
+    if (!currentCard || mcqSelectedIdx !== null) return;
+    const chosen = mcqOptions[optIdx];
+    if (!chosen) return;
+    setMcqSelectedIdx(optIdx);
+
+    const isRight = chosen.isCorrect;
+    setMcqStats((prev) => ({
+      correct: prev.correct + (isRight ? 1 : 0),
+      total: prev.total + 1,
+      streak: isRight ? prev.streak + 1 : 0,
+    }));
+
+    // Update SRS silently in background
+    api.reviewWord(currentCard.id, isRight ? 5 : 1).catch(() => null);
+
+    // If vi-en direction, pronounce the English word right after picking so learner reinforces sound
+    if (mcqDirection === 'vi-en') {
+      speakEnglish(cleanWordForClassification(currentCard.word) || currentCard.word, 0.9);
+    }
+
+    if (isRight && autoNextOnCorrect) {
+      clearMcqTimer();
+      mcqAutoNextTimerRef.current = window.setTimeout(() => {
+        advanceQuiz();
+      }, 900);
+    }
   };
 
   // Auto-read every newly displayed word 2 times with a 2-second pause between reads
   useEffect(() => {
     if (!autoReadEnabled || !showStudyArea || sessionPlaying) return;
     if (studyMode !== 'flashcard' && studyMode !== 'quiz') return;
+    if (studyMode === 'quiz' && quizFormat === 'mcq' && mcqDirection === 'vi-en') return;
     if (!currentCard) return;
 
     stopAutoSpeak();
@@ -504,28 +641,50 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
         window.speechSynthesis.cancel();
       }
     };
-  }, [currentCard?.id, studyIdx, studyMode, showStudyArea, autoReadEnabled, sessionPlaying]);
+  }, [currentCard?.id, studyIdx, studyMode, quizFormat, mcqDirection, showStudyArea, autoReadEnabled, sessionPlaying]);
 
-  // Press Right Arrow (→) to move to the next word cleanly in Flashcard & Quiz modes
+  // Keyboard shortcuts: Right Arrow (→) next word; 1-4 / A-D select MCQ answer; Enter advance after MCQ answer
   useEffect(() => {
     if (!showStudyArea || (studyMode !== 'flashcard' && studyMode !== 'quiz')) return;
     if (showImportForm || showAddForm || studyQueue.length === 0) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'ArrowRight' || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
       const target = e.target as HTMLInputElement | HTMLTextAreaElement | null;
-      const isTextField = Boolean(target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'));
+      const isTextField = Boolean(
+        target &&
+          (target.tagName === 'TEXTAREA' ||
+            (target.tagName === 'INPUT' &&
+              !['checkbox', 'radio', 'button', 'submit'].includes((target as HTMLInputElement).type)))
+      );
+
+      if (isTextField && target?.placeholder?.toLowerCase().includes('tìm')) {
+        return;
+      }
+
+      // MCQ quick answer keys: 1-4 or A-D
+      if (studyMode === 'quiz' && quizFormat === 'mcq' && !isTextField) {
+        const keyLower = e.key.toLowerCase();
+        const keyMap: Record<string, number> = { '1': 0, '2': 1, '3': 2, '4': 3, a: 0, b: 1, c: 2, d: 3 };
+        if (keyLower in keyMap && mcqSelectedIdx === null) {
+          e.preventDefault();
+          handleSelectMcqOption(keyMap[keyLower]);
+          return;
+        }
+        if (e.key === 'Enter' && mcqSelectedIdx !== null) {
+          e.preventDefault();
+          advanceQuiz();
+          return;
+        }
+      }
+
+      if (e.key !== 'ArrowRight') return;
 
       if (isTextField && target) {
-        // In Quiz input: allow normal cursor movement if still editing in the middle of text before grading
         const isAtEnd =
           target.selectionStart === null ||
           (target.selectionStart === target.value.length && target.selectionEnd === target.value.length);
-        if (studyMode === 'quiz' && !quizResult && target.value.length > 0 && !isAtEnd) {
-          return;
-        }
-        // Ignore ArrowRight when typing inside the search input
-        if (target.placeholder?.toLowerCase().includes('tìm')) {
+        if (studyMode === 'quiz' && quizFormat === 'typing' && !quizResult && target.value.length > 0 && !isAtEnd) {
           return;
         }
       }
@@ -540,7 +699,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showStudyArea, studyMode, showImportForm, showAddForm, studyQueue.length, quizResult]);
+  }, [showStudyArea, studyMode, quizFormat, mcqSelectedIdx, mcqOptions, showImportForm, showAddForm, studyQueue.length, quizResult]);
 
   const handleAutoTranslate = async () => {
     if (!newWord.trim()) return;
@@ -1168,9 +1327,11 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                 type="button"
                 className={`vocab-mode-tile ${studyMode === 'quiz' ? 'active' : ''}`}
                 onClick={() => {
+                  clearMcqTimer();
                   setStudyMode('quiz');
                   setStudyQueue(shuffleArray(activeInteractiveWords));
                   setStudyIdx(0);
+                  setMcqSelectedIdx(null);
                   setQuizAnswer('');
                   setQuizResult(null);
                   setExactResult(null);
@@ -1179,7 +1340,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                 <ClipboardCheck size={22} />
                 <div>
                   <div className="vocab-mode-title">Kiểm tra</div>
-                  <div className="vocab-mode-sub">Chấm nghĩa AI & đối chiếu</div>
+                  <div className="vocab-mode-sub">Trắc nghiệm 4 đáp án & gõ nghĩa</div>
                 </div>
               </button>
             </div>
@@ -1380,9 +1541,75 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
             </div>
           )}
 
-          {/* MODE 4: KIỂM TRA (DUAL GRADING + ENTER TO ADVANCE) */}
+          {/* MODE 4: KIỂM TRA (4-OPTION MULTIPLE CHOICE + TYPING AI QUIZ) */}
           {studyMode === 'quiz' && (
-            <div style={{ maxWidth: 720, margin: '0 auto', width: '100%', display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={{ maxWidth: 780, margin: '0 auto', width: '100%', display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {/* Quiz Format Switcher: Trắc nghiệm 4 đáp án | Tự luận gõ nghĩa */}
+              <div className="card" style={{ padding: '14px 18px', background: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+                <div className="tabs">
+                  <button
+                    type="button"
+                    className={`tab-btn ${quizFormat === 'mcq' ? 'active' : ''}`}
+                    onClick={() => {
+                      clearMcqTimer();
+                      setQuizFormat('mcq');
+                      setMcqSelectedIdx(null);
+                    }}
+                  >
+                    Trắc nghiệm 4 đáp án
+                  </button>
+                  <button
+                    type="button"
+                    className={`tab-btn ${quizFormat === 'typing' ? 'active' : ''}`}
+                    onClick={() => {
+                      clearMcqTimer();
+                      setQuizFormat('typing');
+                      setQuizResult(null);
+                      setExactResult(null);
+                    }}
+                  >
+                    Gõ nghĩa (AI chấm)
+                  </button>
+                </div>
+
+                {quizFormat === 'mcq' && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div className="tabs">
+                      <button
+                        type="button"
+                        className={`tab-btn ${mcqDirection === 'en-vi' ? 'active' : ''}`}
+                        onClick={() => {
+                          clearMcqTimer();
+                          setMcqDirection('en-vi');
+                          setMcqSelectedIdx(null);
+                        }}
+                      >
+                        Anh → Việt
+                      </button>
+                      <button
+                        type="button"
+                        className={`tab-btn ${mcqDirection === 'vi-en' ? 'active' : ''}`}
+                        onClick={() => {
+                          clearMcqTimer();
+                          setMcqDirection('vi-en');
+                          setMcqSelectedIdx(null);
+                        }}
+                      >
+                        Việt → Anh
+                      </button>
+                    </div>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13.5, fontWeight: 600, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={autoNextOnCorrect}
+                        onChange={(e) => setAutoNextOnCorrect(e.target.checked)}
+                      />
+                      Đúng tự qua câu
+                    </label>
+                  </div>
+                )}
+              </div>
+
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                 <div className="tabs">
                   {([
@@ -1394,7 +1621,11 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                       key={val}
                       type="button"
                       className={`tab-btn ${contentSubFilter === val ? 'active' : ''}`}
-                      onClick={() => setContentSubFilter(val)}
+                      onClick={() => {
+                        clearMcqTimer();
+                        setMcqSelectedIdx(null);
+                        setContentSubFilter(val);
+                      }}
                     >
                       {label}
                     </button>
@@ -1419,8 +1650,10 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                     type="button"
                     className="btn btn-secondary btn-sm"
                     onClick={() => {
+                      clearMcqTimer();
                       setStudyQueue(shuffleArray(activeInteractiveWords));
                       setStudyIdx(0);
+                      setMcqSelectedIdx(null);
                       setQuizAnswer('');
                       setQuizResult(null);
                       setExactResult(null);
@@ -1433,129 +1666,265 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
 
               {currentCard ? (
                 <div className="card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-                    <div style={{ display: 'flex', gap: 8 }}>
+                  {/* Top Bar: Counter + Score / Streak */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                       <span className="badge badge-info">
                         Câu {studyIdx + 1} / {studyQueue.length}
                       </span>
                       <span className={`badge ${isPhraseWord(currentCard) ? 'badge-warning' : 'badge-neutral'}`}>
-                        {isPhraseWord(currentCard) ? 'Cụm từ' : 'Từ đơn'}
+                        {getWordBadgeLabel(currentCard)}
                       </span>
+                      {quizFormat === 'mcq' && mcqStats.total > 0 && (
+                        <>
+                          <span className="badge badge-success">
+                            Đúng {mcqStats.correct}/{mcqStats.total} ({Math.round((mcqStats.correct / mcqStats.total) * 100)}%)
+                          </span>
+                          {mcqStats.streak >= 2 && (
+                            <span className="badge badge-warning">Chuỗi {mcqStats.streak} 🔥</span>
+                          )}
+                        </>
+                      )}
                     </div>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => speakEnglish(cleanWordForClassification(currentCard.word) || currentCard.word)}>
-                      <Volume2 size={17} /> Nghe từ
-                    </button>
+
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      {quizFormat === 'mcq' && mcqStats.total > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => setMcqStats({ correct: 0, total: 0, streak: 0 })}
+                        >
+                          Reset điểm
+                        </button>
+                      )}
+                      {(quizFormat === 'typing' || mcqDirection === 'en-vi' || mcqSelectedIdx !== null) && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => speakEnglish(cleanWordForClassification(currentCard.word) || currentCard.word)}
+                        >
+                          <Volume2 size={17} /> Nghe từ
+                        </button>
+                      )}
+                    </div>
                   </div>
 
-                  <div style={{ textAlign: 'center', padding: '18px 0' }}>
-                    <div style={{ fontSize: 36, fontWeight: 800 }}>{currentCard.word}</div>
-                    <div className="mono" style={{ color: 'var(--text-light)', marginTop: 4 }}>
-                      {!isPhraseWord(currentCard) && currentCard.partOfSpeech === 'phrase' ? '' : currentCard.partOfSpeech}{' '}
-                      {currentCard.phonetic}
-                    </div>
-                    {currentCard.exampleEn && (
-                      <p style={{ marginTop: 12, fontSize: 15, color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                        "{currentCard.exampleEn}"
-                      </p>
+                  {/* Question Prompt */}
+                  <div style={{ textAlign: 'center', padding: '18px 0 22px' }}>
+                    {quizFormat === 'mcq' && mcqDirection === 'vi-en' ? (
+                      <>
+                        <div style={{ fontSize: 13.5, color: 'var(--text-light)', marginBottom: 6 }}>
+                          Chọn từ tiếng Anh đúng với nghĩa sau:
+                        </div>
+                        <div style={{ fontSize: 32, fontWeight: 800, color: '#0f766e' }}>{currentCard.meaningVi}</div>
+                      </>
+                    ) : (
+                      <>
+                        <div style={{ fontSize: 36, fontWeight: 800 }}>{currentCard.word}</div>
+                        <div className="mono" style={{ color: 'var(--text-light)', marginTop: 4 }}>
+                          {!isPhraseWord(currentCard) && currentCard.partOfSpeech === 'phrase' ? '' : currentCard.partOfSpeech}{' '}
+                          {currentCard.phonetic}
+                        </div>
+                        {currentCard.exampleEn && (
+                          <p style={{ marginTop: 12, fontSize: 15, color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                            "{currentCard.exampleEn}"
+                          </p>
+                        )}
+                      </>
                     )}
                   </div>
 
-                  <div style={{ marginTop: 10 }}>
-                    <label className="label">
-                      Nhập nghĩa tiếng Việt (nhấn <strong>Enter</strong> để chấm · nhấn <strong>→</strong> hoặc <strong>Enter</strong> lần nữa để sang từ tiếp theo)
-                    </label>
-                    <input
-                      className="input"
-                      value={quizAnswer}
-                      onChange={(e) => setQuizAnswer(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key !== 'Enter' || e.repeat || e.nativeEvent.isComposing) return;
-                        e.preventDefault();
-                        if (quizChecking) return;
-                        if (quizResult) {
-                          advanceQuiz();
-                        } else {
-                          handleCheckQuiz();
-                        }
-                      }}
-                      placeholder={
-                        quizResult
-                          ? 'Nhấn Enter để sang từ tiếp theo...'
-                          : 'Gõ nghĩa tiếng Việt rồi nhấn Enter để chấm...'
-                      }
-                    />
-                  </div>
+                  {/* SUB-MODE A: TRẮC NGHIỆM 4 ĐÁP ÁN */}
+                  {quizFormat === 'mcq' ? (
+                    <div>
+                      <div className="vocab-mcq-grid">
+                        {mcqOptions.map((opt, idx) => {
+                          const letter = ['A', 'B', 'C', 'D'][idx];
+                          const isAnswered = mcqSelectedIdx !== null;
+                          const isChosen = mcqSelectedIdx === idx;
+                          let cls = 'vocab-mcq-option';
+                          if (isAnswered) {
+                            if (opt.isCorrect) cls += ' correct';
+                            else if (isChosen && !opt.isCorrect) cls += ' wrong';
+                            else cls += ' muted';
+                          }
 
-                  <div style={{ display: 'flex', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
-                    <button type="button" className="btn btn-primary" onClick={handleCheckQuiz} disabled={quizChecking}>
-                      {quizChecking ? <Loader2 size={16} className="spin" /> : <Check size={16} />} Kiểm tra nghĩa
-                    </button>
-                    <button type="button" className="btn btn-secondary" onClick={advanceQuiz}>
-                      Từ tiếp theo (→)
-                    </button>
-                  </div>
-
-                  {quizResult && (
-                    <div className="grid-2" style={{ gap: 12, marginTop: 18 }}>
-                      <div
-                        className="card"
-                        style={{
-                          padding: 16,
-                          background:
-                            exactResult?.verdict === 'correct'
-                              ? '#f0fdf4'
-                              : exactResult?.verdict === 'partial'
-                                ? '#fffbeb'
-                                : '#fef2f2',
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-                          <strong>So với nghĩa bạn nhập</strong>
-                          <span className="badge badge-info">{exactResult?.score ?? 0}%</span>
-                        </div>
-                        <div style={{ marginTop: 8, fontSize: 15 }}>
-                          Nghĩa đã nhập: <strong>{currentCard.meaningVi}</strong>
-                        </div>
-                        {exactResult?.matched.length ? (
-                          <div style={{ marginTop: 6, color: '#166534', fontSize: 14 }}>
-                            Khớp: {exactResult.matched.join(', ')}
-                          </div>
-                        ) : (
-                          <div style={{ marginTop: 6, color: '#b91c1c', fontSize: 14 }}>
-                            Chưa khớp nghĩa đã nhập.
-                          </div>
-                        )}
+                          return (
+                            <button
+                              key={`${currentCard.id}-${opt.id}-${idx}`}
+                              type="button"
+                              className={cls}
+                              disabled={isAnswered}
+                              onClick={() => handleSelectMcqOption(idx)}
+                            >
+                              <span className="vocab-mcq-letter">{letter}</span>
+                              <span className="vocab-mcq-label">{opt.label}</span>
+                            </button>
+                          );
+                        })}
                       </div>
 
+                      {mcqSelectedIdx !== null && (
+                        <div
+                          className="card"
+                          style={{
+                            marginTop: 16,
+                            padding: '14px 16px',
+                            background: mcqOptions[mcqSelectedIdx]?.isCorrect ? '#f0fdf4' : '#fef2f2',
+                            borderColor: mcqOptions[mcqSelectedIdx]?.isCorrect ? '#86efac' : '#fca5a5',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            gap: 10,
+                          }}
+                        >
+                          <div>
+                            <strong
+                              style={{
+                                fontSize: 16,
+                                color: mcqOptions[mcqSelectedIdx]?.isCorrect ? '#15803d' : '#b91c1c',
+                              }}
+                            >
+                              {mcqOptions[mcqSelectedIdx]?.isCorrect
+                                ? '✓ Chính xác!'
+                                : `✕ Chưa đúng — Đáp án đúng: "${
+                                    mcqDirection === 'en-vi'
+                                      ? currentCard.meaningVi
+                                      : cleanWordForClassification(currentCard.word) || currentCard.word
+                                  }"`}
+                            </strong>
+                            <div style={{ fontSize: 14, color: 'var(--text-muted)', marginTop: 3 }}>
+                              {currentCard.word} = {currentCard.meaningVi}
+                            </div>
+                          </div>
+                          <button type="button" className="btn btn-primary btn-sm" onClick={advanceQuiz}>
+                            Câu tiếp theo (→)
+                          </button>
+                        </div>
+                      )}
+
                       <div
-                        className="card"
                         style={{
-                          padding: 16,
-                          background:
-                            quizResult.verdict === 'correct'
-                              ? '#f0fdf4'
-                              : quizResult.verdict === 'partial'
-                                ? '#fffbeb'
-                                : '#fef2f2',
+                          marginTop: 14,
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: 8,
+                          fontSize: 13.5,
+                          color: 'var(--text-light)',
                         }}
                       >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-                          <strong>AI đánh giá ngữ nghĩa</strong>
-                          <span className="badge badge-info">{quizResult.score}%</span>
-                        </div>
-                        <div style={{ marginTop: 8, fontSize: 15 }}>{quizResult.feedback_vi}</div>
-                        <div style={{ marginTop: 6, fontSize: 14, color: 'var(--text-muted)' }}>
-                          Kết luận:{' '}
-                          <strong>
-                            {quizResult.verdict === 'correct'
-                              ? 'Đúng'
-                              : quizResult.verdict === 'partial'
-                                ? 'Gần đúng'
-                                : 'Chưa đúng'}
-                          </strong>
-                        </div>
+                        <span>
+                          Phím tắt: <strong>1–4</strong> hoặc <strong>A–D</strong> để chọn nhanh · <strong>→</strong> để sang câu tiếp
+                        </span>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={advanceQuiz}>
+                          Bỏ qua / Câu tiếp (→)
+                        </button>
                       </div>
                     </div>
+                  ) : (
+                    /* SUB-MODE B: GÕ NGHĨA (AI CHẤM 2 HÌNH THỨC) */
+                    <>
+                      <div style={{ marginTop: 10 }}>
+                        <label className="label">
+                          Nhập nghĩa tiếng Việt (nhấn <strong>Enter</strong> để chấm · nhấn <strong>→</strong> hoặc <strong>Enter</strong> lần nữa để sang từ tiếp theo)
+                        </label>
+                        <input
+                          className="input"
+                          value={quizAnswer}
+                          onChange={(e) => setQuizAnswer(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key !== 'Enter' || e.repeat || e.nativeEvent.isComposing) return;
+                            e.preventDefault();
+                            if (quizChecking) return;
+                            if (quizResult) {
+                              advanceQuiz();
+                            } else {
+                              handleCheckQuiz();
+                            }
+                          }}
+                          placeholder={
+                            quizResult
+                              ? 'Nhấn Enter để sang từ tiếp theo...'
+                              : 'Gõ nghĩa tiếng Việt rồi nhấn Enter để chấm...'
+                          }
+                        />
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
+                        <button type="button" className="btn btn-primary" onClick={handleCheckQuiz} disabled={quizChecking}>
+                          {quizChecking ? <Loader2 size={16} className="spin" /> : <Check size={16} />} Kiểm tra nghĩa
+                        </button>
+                        <button type="button" className="btn btn-secondary" onClick={advanceQuiz}>
+                          Từ tiếp theo (→)
+                        </button>
+                      </div>
+
+                      {quizResult && (
+                        <div className="grid-2" style={{ gap: 12, marginTop: 18 }}>
+                          <div
+                            className="card"
+                            style={{
+                              padding: 16,
+                              background:
+                                exactResult?.verdict === 'correct'
+                                  ? '#f0fdf4'
+                                  : exactResult?.verdict === 'partial'
+                                    ? '#fffbeb'
+                                    : '#fef2f2',
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                              <strong>So với nghĩa bạn nhập</strong>
+                              <span className="badge badge-info">{exactResult?.score ?? 0}%</span>
+                            </div>
+                            <div style={{ marginTop: 8, fontSize: 15 }}>
+                              Nghĩa đã nhập: <strong>{currentCard.meaningVi}</strong>
+                            </div>
+                            {exactResult?.matched.length ? (
+                              <div style={{ marginTop: 6, color: '#166534', fontSize: 14 }}>
+                                Khớp: {exactResult.matched.join(', ')}
+                              </div>
+                            ) : (
+                              <div style={{ marginTop: 6, color: '#b91c1c', fontSize: 14 }}>
+                                Chưa khớp nghĩa đã nhập.
+                              </div>
+                            )}
+                          </div>
+
+                          <div
+                            className="card"
+                            style={{
+                              padding: 16,
+                              background:
+                                quizResult.verdict === 'correct'
+                                  ? '#f0fdf4'
+                                  : quizResult.verdict === 'partial'
+                                    ? '#fffbeb'
+                                    : '#fef2f2',
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                              <strong>AI đánh giá ngữ nghĩa</strong>
+                              <span className="badge badge-info">{quizResult.score}%</span>
+                            </div>
+                            <div style={{ marginTop: 8, fontSize: 15 }}>{quizResult.feedback_vi}</div>
+                            <div style={{ marginTop: 6, fontSize: 14, color: 'var(--text-muted)' }}>
+                              Kết luận:{' '}
+                              <strong>
+                                {quizResult.verdict === 'correct'
+                                  ? 'Đúng'
+                                  : quizResult.verdict === 'partial'
+                                    ? 'Gần đúng'
+                                    : 'Chưa đúng'}
+                              </strong>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               ) : (
