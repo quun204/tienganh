@@ -81,10 +81,20 @@ class VocabController {
     const created = [];
     for (const item of parsed) {
       const meaningVi = item.meaningVi || (await SrsService.translateWordWithAi(item.word)) || '(Chưa có nghĩa)';
+      const cleanedForType = item.word
+        .trim()
+        .replace(/^\s*\d+\s*[.)\-:]\s*/, '')
+        .replace(/\/[^/]+\//g, ' ')
+        .replace(/\[[^\]]*\]/g, ' ')
+        .replace(/\([^)]*\)/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const isPhrase = cleanedForType.split(/\s+/).filter(Boolean).length >= 2;
+      const posMatch = item.word.match(/\((n|v|adj|adv|prep|conj|pron|phr|n\/v|v\/n)\.?/i);
       const word = VocabWordModel.create({
         deckId: deck.id,
         word: item.word,
-        partOfSpeech: /\s/.test(item.word.trim()) ? 'phrase' : '',
+        partOfSpeech: isPhrase ? 'phrase' : (posMatch ? posMatch[1] : ''),
         meaningVi,
         source: 'session-import',
       });

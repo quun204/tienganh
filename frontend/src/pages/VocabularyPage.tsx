@@ -49,8 +49,40 @@ function saveStoredVocab(decks: VocabDeck[], words: VocabWord[]) {
   window.localStorage.setItem(VOCAB_STORAGE_KEY, JSON.stringify({ decks, words }));
 }
 
+function cleanWordForClassification(raw: string): string {
+  return (raw || '')
+    .replace(/^\s*\d+\s*[.)\-:]\s*/, '')
+    .replace(/\/[^/]+\//g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractInlinePos(raw: string): string {
+  const match = (raw || '').match(/\(([^)]+)\)/);
+  if (!match) return '';
+  const inner = match[1].trim();
+  if (/^(n|v|adj|adv|prep|conj|pron|det|interj|phr|vp|np|v\.p|n\.p)(\s*[./,&]\s*(n|v|adj|adv|prep|conj|phr)\.?)*\.?$/i.test(inner)) {
+    return inner;
+  }
+  return '';
+}
+
 function isPhraseWord(word: VocabWord): boolean {
-  return word.partOfSpeech === 'phrase' || /\s/.test((word.word || '').trim());
+  const cleaned = cleanWordForClassification(word.word);
+  const tokens = cleaned.split(/\s+/).filter(Boolean);
+  if (tokens.length >= 2) return true;
+  if (tokens.length === 1) return false;
+  return word.partOfSpeech === 'phrase';
+}
+
+function getWordBadgeLabel(word: VocabWord): string {
+  if (isPhraseWord(word)) return 'Cụm từ';
+  const inlinePos = extractInlinePos(word.word);
+  if (inlinePos) return inlinePos;
+  if (word.partOfSpeech && word.partOfSpeech !== 'phrase') return word.partOfSpeech;
+  return 'Từ đơn';
 }
 
 type ExactComparison = {
@@ -333,7 +365,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
         return;
       }
       const item = shuffled[idx++];
-      speakEnglish(item.word, 0.88, playNext);
+      speakEnglish(cleanWordForClassification(item.word) || item.word, 0.88, playNext);
     };
     playNext();
   };
@@ -516,7 +548,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <strong style={{ fontSize: 20 }}>{w.word}</strong>
                     <span className={`badge ${phrase ? 'badge-warning' : 'badge-info'}`} style={{ fontSize: 12 }}>
-                      {phrase ? 'Cụm từ' : w.partOfSpeech || 'Từ đơn'}
+                      {getWordBadgeLabel(w)}
                     </span>
                   </div>
                   {w.phonetic && (
@@ -529,7 +561,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
-                    onClick={() => speakEnglish(w.word)}
+                    onClick={() => speakEnglish(cleanWordForClassification(w.word) || w.word)}
                     title="Nghe phát âm"
                   >
                     <Volume2 size={17} color="#2563eb" />
@@ -1026,7 +1058,8 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                     </div>
                     <div style={{ fontSize: 40, fontWeight: 800, letterSpacing: '-0.02em' }}>{currentCard.word}</div>
                     <div className="mono" style={{ fontSize: 17, color: 'var(--text-light)', marginTop: 6 }}>
-                      {currentCard.partOfSpeech} {currentCard.phonetic}
+                      {!isPhraseWord(currentCard) && currentCard.partOfSpeech === 'phrase' ? '' : currentCard.partOfSpeech}{' '}
+                      {currentCard.phonetic}
                     </div>
                     <button
                       type="button"
@@ -1034,7 +1067,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                       style={{ marginTop: 16 }}
                       onClick={(e) => {
                         e.stopPropagation();
-                        speakEnglish(currentCard.word);
+                        speakEnglish(cleanWordForClassification(currentCard.word) || currentCard.word);
                       }}
                     >
                       <Volume2 size={16} /> Nghe phát âm
@@ -1198,7 +1231,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                         {isPhraseWord(currentCard) ? 'Cụm từ' : 'Từ đơn'}
                       </span>
                     </div>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => speakEnglish(currentCard.word)}>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => speakEnglish(cleanWordForClassification(currentCard.word) || currentCard.word)}>
                       <Volume2 size={17} /> Nghe từ
                     </button>
                   </div>
@@ -1206,7 +1239,8 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                   <div style={{ textAlign: 'center', padding: '18px 0' }}>
                     <div style={{ fontSize: 36, fontWeight: 800 }}>{currentCard.word}</div>
                     <div className="mono" style={{ color: 'var(--text-light)', marginTop: 4 }}>
-                      {currentCard.partOfSpeech} {currentCard.phonetic}
+                      {!isPhraseWord(currentCard) && currentCard.partOfSpeech === 'phrase' ? '' : currentCard.partOfSpeech}{' '}
+                      {currentCard.phonetic}
                     </div>
                     {currentCard.exampleEn && (
                       <p style={{ marginTop: 12, fontSize: 15, color: 'var(--text-muted)', fontStyle: 'italic' }}>

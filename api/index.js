@@ -423,6 +423,16 @@ module.exports = async function handler(req, res) {
             meaningVi = '(Chưa có nghĩa)';
           }
         }
+        const cleanedForType = word
+          .trim()
+          .replace(/^\s*\d+\s*[.)\-:]\s*/, '')
+          .replace(/\/[^/]+\//g, ' ')
+          .replace(/\[[^\]]*\]/g, ' ')
+          .replace(/\([^)]*\)/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const isPhrase = cleanedForType.split(/\s+/).filter(Boolean).length >= 2;
+        const posMatch = word.match(/\((n|v|adj|adv|prep|conj|pron|phr|n\/v|v\/n)\.?/i);
         created.push({
           id: `word-${Date.now()}-${created.length}`,
           deckId,
@@ -430,7 +440,7 @@ module.exports = async function handler(req, res) {
           deckColor: '#2563eb',
           word: word.trim(),
           phonetic: '',
-          partOfSpeech: /\s/.test(word.trim()) ? 'phrase' : '',
+          partOfSpeech: isPhrase ? 'phrase' : (posMatch ? posMatch[1] : ''),
           meaningVi,
           exampleEn: '',
           exampleVi: '',
