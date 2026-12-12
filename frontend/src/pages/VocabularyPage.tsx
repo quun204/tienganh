@@ -1,13 +1,20 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  CalendarDays,
   Check,
+  CheckCircle2,
+  ClipboardCheck,
+  Layers,
   Loader2,
+  MessageSquareText,
   Plus,
   RotateCw,
   Search,
+  Shuffle,
   Sparkles,
   Trash2,
+  Type,
   Upload,
   Volume2,
 } from 'lucide-react';
@@ -18,8 +25,9 @@ interface Props {
   onToast: (msg: string) => void;
 }
 
-type VocabTab = 'list' | 'flashcard' | 'ai-quiz' | 'sessions';
-type StudyContentType = 'all' | 'single' | 'phrase';
+type ScopeMode = 'all' | 'sessions';
+type StudyMode = 'flashcard' | 'single' | 'phrase' | 'quiz';
+type ContentSubFilter = 'all' | 'single' | 'phrase';
 
 const VOCAB_STORAGE_KEY = 'vyhui-vocab-sessions';
 
@@ -39,6 +47,10 @@ function readStoredVocab(): { decks: VocabDeck[]; words: VocabWord[] } {
 function saveStoredVocab(decks: VocabDeck[], words: VocabWord[]) {
   if (typeof window === 'undefined') return;
   window.localStorage.setItem(VOCAB_STORAGE_KEY, JSON.stringify({ decks, words }));
+}
+
+function isPhraseWord(word: VocabWord): boolean {
+  return word.partOfSpeech === 'phrase' || /\s/.test((word.word || '').trim());
 }
 
 type ExactComparison = {
@@ -120,24 +132,41 @@ function compareExactMeaning(userText: string, referenceText: string): ExactComp
     score: bestScore,
     verdict: bestScore >= 100 ? 'correct' : bestScore >= 70 ? 'partial' : 'incorrect',
     matched,
-    missing: missing.length ? missing : (matched.length < references.length ? [] : []),
+    missing: missing.length ? missing : [],
   };
+}
+
+function shuffleArray<T>(items: T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
 }
 
 export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
   const [decks, setDecks] = useState<VocabDeck[]>([]);
-  const [words, setWords] = useState<VocabWord[]>([]);
-  const [selectedDeckId, setSelectedDeckId] = useState<string>('');
+  const [allWords, setAllWords] = useState<VocabWord[]>([]);
+
+  // Step 1: Scope selection (Tất cả từ vựng vs Từ vựng theo buổi)
+  const [scopeMode, setScopeMode] = useState<ScopeMode>('all');
+  // Step 2: Selected session when scopeMode === 'sessions'
+  const [selectedSessionId, setSelectedSessionId] = useState<string>('');
+  // Step 3: 4 clear study modes (Flashcard | Từ đơn | Cụm từ | Kiểm tra)
+  const [studyMode, setStudyMode] = useState<StudyMode>('flashcard');
+  const [contentSubFilter, setContentSubFilter] = useState<ContentSubFilter>('all');
   const [search, setSearch] = useState('');
-  const [tab, setTab] = useState<VocabTab>('list');
+
+  // Session import form
+  const [showImportForm, setShowImportForm] = useState(false);
   const [sessionName, setSessionName] = useState('');
   const [sessionText, setSessionText] = useState('');
   const [importingSession, setImportingSession] = useState(false);
   const [sessionPlaying, setSessionPlaying] = useState(false);
-  const [studyContentType, setStudyContentType] = useState<StudyContentType>('all');
   const sessionRunId = useRef(0);
 
-  // Add Word modal state
+  // Add single word form
   const [showAddForm, setShowAddForm] = useState(false);
   const [newWord, setNewWord] = useState('');
   const [newPhonetic, setNewPhonetic] = useState('');
@@ -147,99 +176,186 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
   const [translating, setTranslating] = useState(false);
 
   // Flashcard & Quiz state
-  const [cardIdx, setCardIdx] = useState(0);
+  const [studyQueue, setStudyQueue] = useState<VocabWord[]>([]);
+  const [studyIdx, setStudyIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [quizAnswer, setQuizAnswer] = useState('');
   const [quizChecking, setQuizChecking] = useState(false);
   const [quizResult, setQuizResult] = useState<MeaningGrading | null>(null);
   const [exactResult, setExactResult] = useState<ExactComparison | null>(null);
-  const [studyWords, setStudyWords] = useState<VocabWord[]>([]);
-  const [studyIdx, setStudyIdx] = useState(0);
 
-  const shuffleStudyWords = (source: VocabWord[] = words) => {
-    const shuffled = [...source];
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-    }
-    setStudyWords(shuffled);
-    setStudyIdx(0);
-  };
-
-  const getNextRandomWord = () => {
-    if (studyWords.length === 0) return;
-    if (studyWords.length === 1) {
-      setStudyIdx(0);
-    } else {
-      setStudyIdx((previous) => {
-        let next = previous;
-        while (next === previous) next = Math.floor(Math.random() * studyWords.length);
-        return next;
-      });
-    }
-  };
-
-  const advanceQuiz = () => {
-    getNextRandomWord();
-    setQuizAnswer('');
-    setQuizResult(null);
-    setExactResult(null);
-  };
+  const studyWorkspaceRef = useRef<HTMLDivElement | null>(null);
 
   const loadData = async () => {
     try {
-      const [d, w] = await Promise.all([
-        api.getDecks(),
-        api.getWords({ deckId: selectedDeckId || undefined, search: search || undefined }),
-      ]);
+      const [d, w] = await Promise.all([api.getDecks(), api.getWords()]);
       const stored = readStoredVocab();
-      const mergedDecks = [...d];
+
+      const mergedDecks: VocabDeck[] = [...d];
       for (const deck of stored.decks) {
         if (!mergedDecks.some((item) => item.id === deck.id)) mergedDecks.push(deck);
       }
-      const mergedWords = [...w];
+
+      const mergedWords: VocabWord[] = [...w];
       for (const word of stored.words) {
         if (!mergedWords.some((item) => item.id === word.id)) mergedWords.push(word);
       }
-      const filteredWords = selectedDeckId
-        ? mergedWords.filter((word) => word.deckId === selectedDeckId)
-        : mergedWords;
-      const searchedWords = search.trim()
-        ? filteredWords.filter((word) =>
-            `${word.word} ${word.meaningVi}`.toLowerCase().includes(search.trim().toLowerCase()),
-          )
-        : filteredWords;
+
       setDecks(mergedDecks);
-      setWords(searchedWords);
+      setAllWords(mergedWords);
     } catch (err: any) {
+      const stored = readStoredVocab();
+      setDecks(stored.decks);
+      setAllWords(stored.words);
       onToast(`Lỗi tải từ vựng: ${err.message}`);
     }
   };
 
   useEffect(() => {
     loadData();
-  }, [selectedDeckId, search]);
+    return () => {
+      sessionRunId.current += 1;
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
-  const studyWordsByType = words.filter((word) => {
-    if (studyContentType === 'all') return true;
-    const isPhrase = word.partOfSpeech === 'phrase' || /\s/.test(word.word.trim());
-    return studyContentType === 'phrase' ? isPhrase : !isPhrase;
-  });
-
-  useEffect(() => {
-    if (tab === 'flashcard' || tab === 'ai-quiz') {
-      shuffleStudyWords(studyWordsByType);
-      setFlipped(false);
-      setQuizAnswer('');
-      setQuizResult(null);
-      setExactResult(null);
+  // Compute live counts per deck/session directly from allWords
+  const sessionDecks = useMemo(() => {
+    const countsByDeck = new Map<string, { total: number; single: number; phrase: number }>();
+    for (const w of allWords) {
+      const cur = countsByDeck.get(w.deckId) || { total: 0, single: 0, phrase: 0 };
+      cur.total += 1;
+      if (isPhraseWord(w)) cur.phrase += 1;
+      else cur.single += 1;
+      countsByDeck.set(w.deckId, cur);
     }
-  }, [studyContentType, selectedDeckId]);
 
-  const currentWord =
-    tab === 'flashcard' || tab === 'ai-quiz'
-      ? studyWords[studyIdx] || studyWords[0] || studyWordsByType[cardIdx] || studyWordsByType[0] || null
-      : studyWordsByType[cardIdx] || studyWordsByType[0] || null;
+    const enriched = decks.map((deck) => {
+      const stats = countsByDeck.get(deck.id) || { total: 0, single: 0, phrase: 0 };
+      const isUserSession = deck.category === 'Session' || deck.id !== 'deck-general';
+      return { ...deck, liveTotal: stats.total, liveSingle: stats.single, livePhrase: stats.phrase, isUserSession };
+    });
+
+    // Prioritize imported sessions (category === 'Session') and decks that actually have words
+    const visible = enriched.filter((d) => d.category === 'Session' || d.liveTotal > 0);
+    return visible.sort((a, b) => {
+      if (a.category === 'Session' && b.category !== 'Session') return -1;
+      if (a.category !== 'Session' && b.category === 'Session') return 1;
+      return 0;
+    });
+  }, [decks, allWords]);
+
+  const allWordStats = useMemo(() => {
+    let single = 0;
+    let phrase = 0;
+    for (const w of allWords) {
+      if (isPhraseWord(w)) phrase += 1;
+      else single += 1;
+    }
+    return { total: allWords.length, single, phrase };
+  }, [allWords]);
+
+  const activeSession = useMemo(
+    () => sessionDecks.find((d) => d.id === selectedSessionId) || null,
+    [sessionDecks, selectedSessionId]
+  );
+
+  // Words inside the currently chosen scope (either ALL words or selected session)
+  const scopedWords = useMemo(() => {
+    const base =
+      scopeMode === 'all'
+        ? allWords
+        : selectedSessionId
+          ? allWords.filter((w) => w.deckId === selectedSessionId)
+          : [];
+
+    if (!search.trim()) return base;
+    const q = search.trim().toLowerCase();
+    return base.filter((w) => `${w.word} ${w.meaningVi} ${w.deckName}`.toLowerCase().includes(q));
+  }, [allWords, scopeMode, selectedSessionId, search]);
+
+  const scopedSingleWords = useMemo(() => scopedWords.filter((w) => !isPhraseWord(w)), [scopedWords]);
+  const scopedPhraseWords = useMemo(() => scopedWords.filter((w) => isPhraseWord(w)), [scopedWords]);
+
+  // Words used for Flashcard / Quiz respecting optional sub-filter (all / single / phrase)
+  const activeInteractiveWords = useMemo(() => {
+    if (contentSubFilter === 'single') return scopedSingleWords;
+    if (contentSubFilter === 'phrase') return scopedPhraseWords;
+    return scopedWords;
+  }, [scopedWords, scopedSingleWords, scopedPhraseWords, contentSubFilter]);
+
+  const interactiveWordIdsKey = useMemo(
+    () => activeInteractiveWords.map((w) => w.id).join(','),
+    [activeInteractiveWords]
+  );
+
+  // Keep flashcard / quiz queue synchronized whenever scope, session, or sub-filter changes
+  useEffect(() => {
+    setStudyQueue(shuffleArray(activeInteractiveWords));
+    setStudyIdx(0);
+    setFlipped(false);
+    setQuizAnswer('');
+    setQuizResult(null);
+    setExactResult(null);
+  }, [scopeMode, selectedSessionId, contentSubFilter, interactiveWordIdsKey]);
+
+  const currentCard = studyQueue[studyIdx] || studyQueue[0] || null;
+  const showStudyArea = scopeMode === 'all' || Boolean(selectedSessionId);
+
+  const handleStopAudio = () => {
+    sessionRunId.current += 1;
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSessionPlaying(false);
+  };
+
+  const handlePlayWords = (list: VocabWord[]) => {
+    if (!list.length) {
+      onToast('Chưa có từ nào trong mục này để nghe.');
+      return;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSessionPlaying(true);
+    const runId = ++sessionRunId.current;
+    const shuffled = shuffleArray(list);
+    let idx = 0;
+
+    const playNext = () => {
+      if (runId !== sessionRunId.current) return;
+      if (idx >= shuffled.length) {
+        setSessionPlaying(false);
+        onToast('Đã nghe xong toàn bộ danh sách!');
+        return;
+      }
+      const item = shuffled[idx++];
+      speakEnglish(item.word, 0.88, playNext);
+    };
+    playNext();
+  };
+
+  const getNextRandomCard = () => {
+    if (studyQueue.length <= 1) {
+      setStudyIdx(0);
+      return;
+    }
+    setStudyIdx((prev) => {
+      let next = prev;
+      while (next === prev) next = Math.floor(Math.random() * studyQueue.length);
+      return next;
+    });
+  };
+
+  const advanceQuiz = () => {
+    getNextRandomCard();
+    setQuizAnswer('');
+    setQuizResult(null);
+    setExactResult(null);
+  };
 
   const handleAutoTranslate = async () => {
     if (!newWord.trim()) return;
@@ -257,9 +373,10 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
   const handleCreateWord = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newWord.trim()) return;
+    const targetDeckId = (scopeMode === 'sessions' && selectedSessionId) || decks[0]?.id;
     try {
       const created = await api.createWord({
-        deckId: selectedDeckId || decks[0]?.id,
+        deckId: targetDeckId,
         word: newWord.trim(),
         phonetic: newPhonetic.trim(),
         partOfSpeech: newPos,
@@ -284,15 +401,30 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
 
   const handleDeleteWord = async (id: string) => {
     try {
-      await api.deleteWord(id);
+      await api.deleteWord(id).catch(() => null);
       const stored = readStoredVocab();
-      const nextWords = stored.words.filter((word) => word.id !== id);
-      saveStoredVocab(stored.decks, nextWords);
-      await loadData();
+      saveStoredVocab(
+        stored.decks,
+        stored.words.filter((w) => w.id !== id)
+      );
+      setAllWords((prev) => prev.filter((w) => w.id !== id));
       onToast('Đã xóa từ vựng.');
     } catch (err: any) {
       onToast(`Lỗi xóa từ: ${err.message}`);
     }
+  };
+
+  const handleDeleteSession = (deckId: string, deckName: string) => {
+    if (!window.confirm(`Xóa buổi học "${deckName}" khỏi danh sách đã lưu trên máy này?`)) return;
+    const stored = readStoredVocab();
+    saveStoredVocab(
+      stored.decks.filter((d) => d.id !== deckId),
+      stored.words.filter((w) => w.deckId !== deckId)
+    );
+    setDecks((prev) => prev.filter((d) => d.id !== deckId));
+    setAllWords((prev) => prev.filter((w) => w.deckId !== deckId));
+    if (selectedSessionId === deckId) setSelectedSessionId('');
+    onToast(`Đã xóa buổi "${deckName}".`);
   };
 
   const handleImportSession = async (e: React.FormEvent) => {
@@ -301,7 +433,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
     setImportingSession(true);
     try {
       const res = await api.importVocabSession({
-        deckName: sessionName.trim() || `Buổi ${decks.length + 1}`,
+        deckName: sessionName.trim() || `Buổi ${sessionDecks.length + 1}`,
         description: 'Bộ từ vựng nhập theo buổi học',
         category: 'Session',
         text: sessionText,
@@ -315,77 +447,47 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
         ...res.words.filter((word) => !stored.words.some((storedWord) => storedWord.id === word.id)),
       ];
       saveStoredVocab(nextDecks, nextWords);
+
       setSessionName('');
       setSessionText('');
-      setSelectedDeckId(res.deck.id);
+      setShowImportForm(false);
+      setScopeMode('sessions');
+      setSelectedSessionId(res.deck.id);
       await loadData();
-      onToast(`Đã import ${res.createdCount} từ vào buổi học${res.skippedCount ? ` · bỏ qua ${res.skippedCount} dòng` : ''}!`);
+      onToast(
+        `Đã nhập ${res.createdCount} từ vào "${res.deck.name}"${res.skippedCount ? ` · bỏ qua ${res.skippedCount} dòng` : ''}!`
+      );
     } catch (err: any) {
-      onToast(`Lỗi import buổi học: ${err.message}`);
+      onToast(`Lỗi nhập buổi học: ${err.message}`);
     } finally {
       setImportingSession(false);
     }
   };
 
-  const handleStopSession = () => {
-    sessionRunId.current += 1;
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-    setSessionPlaying(false);
-  };
-
-  const handlePlaySession = () => {
-    if (!studyWordsByType.length) {
-      onToast(studyContentType === 'all' ? 'Buổi học này chưa có từ để nghe.' : 'Không có nội dung phù hợp với chế độ đã chọn.');
-      return;
-    }
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-    setSessionPlaying(true);
-    const runId = ++sessionRunId.current;
-    const shuffled = [...studyWordsByType];
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-    }
-    let index = 0;
-    const playNext = () => {
-      if (runId !== sessionRunId.current) return;
-      if (index >= shuffled.length) {
-        setSessionPlaying(false);
-        onToast('Đã nghe hết buổi học!');
-        return;
-      }
-      const word = shuffled[index++];
-      speakEnglish(word.word, 0.88, playNext);
-    };
-    playNext();
-  };
-
   const handleRateCard = async (quality: number) => {
-    if (!currentWord) return;
+    if (!currentCard) return;
     try {
-      await api.reviewWord(currentWord.id, quality);
+      await api.reviewWord(currentCard.id, quality).catch(() => null);
       setFlipped(false);
-      getNextRandomWord();
-      await loadData();
+      getNextRandomCard();
     } catch (err: any) {
       onToast(`Lỗi cập nhật SRS: ${err.message}`);
     }
   };
 
   const handleCheckQuiz = async () => {
-    if (!currentWord || !quizAnswer.trim()) return;
+    if (!currentCard || !quizAnswer.trim()) return;
     setQuizChecking(true);
     try {
-      const exact = compareExactMeaning(quizAnswer.trim(), currentWord.meaningVi);
+      const exact = compareExactMeaning(quizAnswer.trim(), currentCard.meaningVi);
       setExactResult(exact);
       const res = await api.checkVocabMeaning(
-        currentWord.id,
+        currentCard.id,
         quizAnswer.trim(),
-        currentWord.meaningVi,
-        currentWord.word,
+        currentCard.meaningVi,
+        currentCard.word
       );
       setQuizResult(res.grading);
-      await loadData();
     } catch (err: any) {
       onToast(`Lỗi chấm nghĩa AI: ${err.message}`);
     } finally {
@@ -393,233 +495,184 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
     }
   };
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div className="page-header">
-        <div>
-          <h2>Kho Từ vựng & Flashcards SRS</h2>
-          <p>Học từ vựng theo bộ TOEIC/Business, ôn tập ngắt quãng SM-2 và kiểm tra nghĩa bằng Gemini.</p>
+  const renderWordCardsGrid = (list: VocabWord[], emptyMsg: string) => {
+    if (list.length === 0) {
+      return (
+        <div className="card" style={{ textAlign: 'center', padding: 36, background: '#f8fafc' }}>
+          <BookOpen size={36} color="#94a3b8" />
+          <p style={{ color: 'var(--text-muted)', marginTop: 10 }}>{emptyMsg}</p>
         </div>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <div className="tabs">
-            <button type="button" className={`tab-btn ${tab === 'list' ? 'active' : ''}`} onClick={() => setTab('list')}>
-              Danh sách ({words.length})
-            </button>
-            <button type="button" className={`tab-btn ${tab === 'sessions' ? 'active' : ''}`} onClick={() => setTab('sessions')}>
-              Buổi học
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${tab === 'flashcard' ? 'active' : ''}`}
-              onClick={() => {
-                setTab('flashcard');
-                shuffleStudyWords(studyWordsByType);
-                setFlipped(false);
-              }}
-            >
-              Flashcards SRS
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${tab === 'ai-quiz' ? 'active' : ''}`}
-              onClick={() => {
-                setTab('ai-quiz');
-                shuffleStudyWords(studyWordsByType);
-                setQuizResult(null);
-                setExactResult(null);
-                setQuizAnswer('');
-              }}
-            >
-              Kiểm tra 2 hình thức
-            </button>
-          </div>
-          <button type="button" className="btn btn-primary" onClick={() => setShowAddForm((v) => !v)}>
-            <Plus size={16} /> Thêm từ mới
-          </button>
-        </div>
-      </div>
+      );
+    }
 
-      {/* Deck Chips */}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <button
-          type="button"
-          className={`btn btn-sm ${selectedDeckId === '' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setSelectedDeckId('')}
-        >
-          Tất cả bộ từ
-        </button>
-        {decks.map((d) => (
-          <button
-            key={d.id}
-            type="button"
-            className={`btn btn-sm ${selectedDeckId === d.id ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setSelectedDeckId(d.id)}
-          >
-            {d.name} ({d.word_count})
-          </button>
-        ))}
+    return (
+      <div className="grid-3">
+        {list.map((w) => {
+          const phrase = isPhraseWord(w);
+          return (
+            <div key={w.id} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: 20 }}>{w.word}</strong>
+                    <span className={`badge ${phrase ? 'badge-warning' : 'badge-info'}`} style={{ fontSize: 12 }}>
+                      {phrase ? 'Cụm từ' : w.partOfSpeech || 'Từ đơn'}
+                    </span>
+                  </div>
+                  {w.phonetic && (
+                    <div className="mono" style={{ fontSize: 14, color: 'var(--text-light)', marginTop: 3 }}>
+                      {w.phonetic}
+                    </div>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => speakEnglish(w.word)}
+                    title="Nghe phát âm"
+                  >
+                    <Volume2 size={17} color="#2563eb" />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => handleDeleteWord(w.id)}
+                    title="Xóa từ"
+                  >
+                    <Trash2 size={16} color="#dc2626" />
+                  </button>
+                </div>
+              </div>
 
-        <div style={{ marginLeft: 'auto', position: 'relative', minWidth: 230 }}>
-          <Search size={15} style={{ position: 'absolute', left: 11, top: 11, color: '#94a3b8' }} />
-          <input
-            className="input"
-            style={{ paddingLeft: 34, paddingTop: 7, paddingBottom: 7 }}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Tìm từ tiếng Anh / tiếng Việt..."
-          />
-        </div>
-      </div>
+              <div style={{ fontWeight: 700, color: '#0f766e', fontSize: 17 }}>{w.meaningVi}</div>
 
-      {tab === 'sessions' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div className="card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-            <div>
-              <strong>Chọn nội dung học trong buổi</strong>
-              <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 3 }}>
-                Áp dụng cho danh sách, nghe ngẫu nhiên và flashcard/quiz
+              {w.exampleEn && (
+                <div style={{ fontSize: 14.5, color: 'var(--text-muted)', background: '#f8fafc', padding: 12, borderRadius: 10 }}>
+                  <div>"{w.exampleEn}"</div>
+                  {w.exampleVi && <div style={{ marginTop: 4, color: 'var(--text-light)' }}>{w.exampleVi}</div>}
+                </div>
+              )}
+
+              <div
+                style={{
+                  marginTop: 'auto',
+                  paddingTop: 8,
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  fontSize: 13,
+                  color: 'var(--text-light)',
+                }}
+              >
+                <span>{w.deckName}</span>
+                <span>SRS cấp {w.repetitions}</span>
               </div>
             </div>
-            <div className="tabs" aria-label="Chế độ nội dung buổi học">
-              {([
-                ['all', 'Tất cả'],
-                ['single', 'Từ đơn'],
-                ['phrase', 'Cụm từ'],
-              ] as Array<[StudyContentType, string]>).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={`tab-btn ${studyContentType === value ? 'active' : ''}`}
-                  onClick={() => {
-                    setStudyContentType(value);
-                    const nextWords = words.filter((word) => {
-                      if (value === 'all') return true;
-                      const isPhrase = word.partOfSpeech === 'phrase' || /\s/.test(word.word.trim());
-                      return value === 'phrase' ? isPhrase : !isPhrase;
-                    });
-                    shuffleStudyWords(nextWords);
-                    setFlipped(false);
-                    setQuizAnswer('');
-                    setQuizResult(null);
-                    setExactResult(null);
-                    sessionRunId.current += 1;
-                    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-                    setSessionPlaying(false);
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+      {/* Page Header */}
+      <div className="page-header">
+        <div>
+          <h2>Kho Từ vựng</h2>
+          <p>
+            Chọn học <strong>Tất cả từ vựng</strong> hoặc <strong>Từ vựng theo buổi</strong>, rồi chọn chế độ học rõ ràng: Flashcard, Từ đơn, Cụm từ hoặc Kiểm tra.
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className={`btn ${showImportForm ? 'btn-secondary' : 'btn-teal'}`}
+            onClick={() => {
+              setShowImportForm((v) => !v);
+              setShowAddForm(false);
+            }}
+          >
+            <Upload size={16} /> {showImportForm ? 'Đóng nhập buổi học' : 'Nhập buổi học mới'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setShowAddForm((v) => !v);
+              setShowImportForm(false);
+            }}
+          >
+            <Plus size={16} /> Thêm 1 từ mới
+          </button>
+        </div>
+      </div>
+
+      {/* Collapsible Bulk Session Import Form */}
+      {showImportForm && (
+        <form className="card" onSubmit={handleImportSession} style={{ background: '#fcfdff', borderColor: '#93c5fd' }}>
+          <div className="card-header">
+            <h3 className="card-title">
+              <Upload size={19} color="#2563eb" /> Nhập buổi học mới (hàng loạt)
+            </h3>
+            <span className="badge badge-info">Tự tách Từ đơn & Cụm từ</span>
           </div>
           <div className="grid-2" style={{ alignItems: 'start' }}>
-          <form className="card" onSubmit={handleImportSession} style={{ background: '#fcfdff', borderColor: '#bfdbfe' }}>
-            <div className="card-header">
-              <h3 className="card-title">Thêm buổi học mới</h3>
-              <span className="badge badge-info">Import hàng loạt</span>
-            </div>
             <div>
               <label className="label">Tên buổi học</label>
               <input
                 className="input"
                 value={sessionName}
                 onChange={(e) => setSessionName(e.target.value)}
-                placeholder={`Buổi ${decks.length + 1}`}
+                placeholder={`VD: Buổi ${sessionDecks.length + 1} - TOEIC HR`}
               />
-            </div>
-            <div style={{ marginTop: 12 }}>
-              <label className="label">Danh sách từ vựng</label>
-              <textarea
-                className="input"
-                style={{ minHeight: 210, resize: 'vertical', lineHeight: 1.65 }}
-                value={sessionText}
-                onChange={(e) => setSessionText(e.target.value)}
-                placeholder={'apple, quả táo\nnegotiate | đàm phán\nefficient, hiệu quả'}
-              />
-              <div style={{ marginTop: 7, color: 'var(--text-light)', fontSize: 13.5 }}>
-                Mỗi dòng: <strong>từ tiếng Anh, nghĩa Việt</strong> hoặc <strong>từ tiếng Anh | nghĩa Việt</strong>. Có thể để trống nghĩa để AI tự dịch.
+              <div style={{ marginTop: 10, fontSize: 14, color: 'var(--text-muted)', lineHeight: 1.6 }}>
+                • Mỗi dòng 1 từ hoặc cụm từ:<br />
+                <code>negotiate, đàm phán</code> hoặc <code>take care of | chăm sóc</code><br />
+                • Nếu để trống phần nghĩa, AI sẽ tự dịch sang tiếng Việt.
               </div>
             </div>
-            <button type="submit" className="btn btn-primary" style={{ marginTop: 14 }} disabled={importingSession || !sessionText.trim()}>
-              {importingSession ? <Loader2 size={16} className="spin" /> : <Upload size={16} />}
-              {importingSession ? ' Đang import...' : ' Tạo buổi học từ danh sách'}
-            </button>
-          </form>
-
-          <div className="card">
-            <div className="card-header">
-              <h3 className="card-title">Học buổi đang chọn</h3>
-              {selectedDeckId && (
-                <div style={{ display: 'flex', gap: 8 }}>
-                  {sessionPlaying ? (
-                    <button type="button" className="btn btn-danger btn-sm" onClick={handleStopSession}>
-                      Dừng nghe
-                    </button>
-                  ) : (
-                    <button type="button" className="btn btn-primary btn-sm" onClick={handlePlaySession}>
-                      <Volume2 size={15} /> Nghe cả buổi
-                    </button>
-                  )}
-                </div>
-              )}
+            <div>
+              <label className="label">Danh sách từ / cụm từ của buổi này *</label>
+              <textarea
+                className="textarea"
+                rows={6}
+                value={sessionText}
+                onChange={(e) => setSessionText(e.target.value)}
+                placeholder={'candidate, ứng viên\nfill out a form | điền vào biểu mẫu\nreimburse, hoàn trả chi phí'}
+                required
+              />
             </div>
-            {selectedDeckId ? (
-              studyWordsByType.length ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {studyWordsByType.map((w) => (
-                    <div
-                      key={w.id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 12,
-                        padding: '10px 12px',
-                        border: '1px solid var(--border)',
-                        borderRadius: 10,
-                        background: '#fff',
-                      }}
-                    >
-                      <div>
-                        <strong style={{ fontSize: 17 }}>{w.word}</strong>
-                        <span style={{ color: 'var(--text-muted)', marginLeft: 10 }}>{w.meaningVi}</span>
-                      </div>
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => speakEnglish(w.word)} title="Nghe từ này">
-                        <Volume2 size={16} color="#2563eb" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p style={{ color: 'var(--text-muted)' }}>
-                  {studyContentType === 'all'
-                    ? 'Buổi học này chưa có từ vựng.'
-                    : 'Không có nội dung phù hợp với chế độ đã chọn.'}
-                </p>
-              )
-            ) : (
-              <p style={{ color: 'var(--text-muted)' }}>Chọn một buổi ở thanh bộ từ phía trên hoặc import buổi mới.</p>
-            )}
           </div>
-        </div>
-        </div>
+          <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
+            <button type="submit" className="btn btn-primary" disabled={importingSession || !sessionText.trim()}>
+              {importingSession ? <Loader2 size={16} className="spin" /> : <Upload size={16} />}
+              {importingSession ? ' Đang lưu buổi học...' : ' Tạo buổi học'}
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => setShowImportForm(false)}>
+              Hủy
+            </button>
+          </div>
+        </form>
       )}
 
-      {/* Add Word Form */}
+      {/* Collapsible Add Single Word Form */}
       {showAddForm && (
-        <form className="card" onSubmit={handleCreateWord} style={{ background: '#fcfdff', borderColor: '#bfdbfe' }}>
+        <form className="card" onSubmit={handleCreateWord} style={{ background: '#fcfdff', borderColor: '#93c5fd' }}>
           <div className="card-header">
-            <h3 className="card-title">Thêm từ vựng mới</h3>
+            <h3 className="card-title">
+              Thêm từ mới {scopeMode === 'sessions' && activeSession ? `vào "${activeSession.name}"` : ''}
+            </h3>
           </div>
           <div className="grid-3">
             <div>
-              <label className="label">Từ tiếng Anh *</label>
+              <label className="label">Từ / Cụm từ tiếng Anh *</label>
               <div style={{ display: 'flex', gap: 6 }}>
                 <input
                   className="input"
                   value={newWord}
                   onChange={(e) => setNewWord(e.target.value)}
-                  placeholder="VD: negotiate"
+                  placeholder="VD: negotiate hoặc carry out"
                   required
                 />
                 <button
@@ -627,9 +680,9 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                   className="btn btn-secondary btn-sm"
                   onClick={handleAutoTranslate}
                   disabled={translating || !newWord.trim()}
-                  title="Dịch tự động bằng Gemini"
+                  title="Dịch tự động bằng AI"
                 >
-                  {translating ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} />}
+                  {translating ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}
                 </button>
               </div>
             </div>
@@ -645,7 +698,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
             <div>
               <label className="label">Loại từ & Phiên âm</label>
               <div style={{ display: 'flex', gap: 6 }}>
-                <select className="select" style={{ width: 90 }} value={newPos} onChange={(e) => setNewPos(e.target.value)}>
+                <select className="select" style={{ width: 105 }} value={newPos} onChange={(e) => setNewPos(e.target.value)}>
                   <option value="n.">n.</option>
                   <option value="v.">v.</option>
                   <option value="adj.">adj.</option>
@@ -677,227 +730,603 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
         </form>
       )}
 
-      {/* TAB 1: Word List */}
-      {tab === 'list' && (
-        <div className="grid-3">
-          {words.map((w) => (
-            <div key={w.id} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <strong style={{ fontSize: 21 }}>{w.word}</strong>
-                    {w.partOfSpeech && <span className="badge badge-info">{w.partOfSpeech}</span>}
-                  </div>
-                  {w.phonetic && (
-                    <div className="mono" style={{ fontSize: 14.5, color: 'var(--text-light)', marginTop: 3 }}>
-                      {w.phonetic}
-                    </div>
-                  )}
-                </div>
-                <div style={{ display: 'flex', gap: 4 }}>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => speakEnglish(w.word)}
-                    title="Nghe phát âm"
-                  >
-                    <Volume2 size={16} color="#2563eb" />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => handleDeleteWord(w.id)}
-                    title="Xóa từ"
-                  >
-                    <Trash2 size={15} color="#dc2626" />
-                  </button>
-                </div>
-              </div>
+      {/* STEP 1: TWO MAIN SCOPE CARDS — TẤT CẢ TỪ VỰNG vs TỪ VỰNG THEO BUỔI */}
+      <div className="vocab-scope-grid">
+        <button
+          type="button"
+          className={`vocab-scope-card ${scopeMode === 'all' ? 'active' : ''}`}
+          onClick={() => {
+            handleStopAudio();
+            setScopeMode('all');
+            setSelectedSessionId('');
+          }}
+        >
+          <div className="vocab-scope-icon all">
+            <Layers size={28} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <strong style={{ fontSize: 21 }}>Tất cả từ vựng</strong>
+              {scopeMode === 'all' && <span className="badge badge-info">Đang chọn</span>}
+            </div>
+            <p style={{ margin: '6px 0 10px', fontSize: 15, color: 'var(--text-muted)' }}>
+              Gộp toàn bộ từ đơn và cụm từ đã có để ôn tập tổng hợp không giới hạn buổi.
+            </p>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <span className="badge badge-neutral">{allWordStats.total} từ tổng</span>
+              <span className="badge badge-info">{allWordStats.single} từ đơn</span>
+              <span className="badge badge-warning">{allWordStats.phrase} cụm từ</span>
+            </div>
+          </div>
+        </button>
 
-              <div style={{ fontWeight: 700, color: '#0f766e', fontSize: 17 }}>{w.meaningVi}</div>
-
-              {w.exampleEn && (
-                <div style={{ fontSize: 14.5, color: 'var(--text-muted)', background: '#f8fafc', padding: 12, borderRadius: 10 }}>
-                  <div>"{w.exampleEn}"</div>
-                  {w.exampleVi && <div style={{ marginTop: 4, color: 'var(--text-light)' }}>{w.exampleVi}</div>}
-                </div>
+        <button
+          type="button"
+          className={`vocab-scope-card ${scopeMode === 'sessions' ? 'active' : ''}`}
+          onClick={() => {
+            handleStopAudio();
+            setScopeMode('sessions');
+          }}
+        >
+          <div className="vocab-scope-icon sessions">
+            <CalendarDays size={28} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <strong style={{ fontSize: 21 }}>Từ vựng theo buổi</strong>
+              {scopeMode === 'sessions' && <span className="badge badge-info">Đang chọn</span>}
+            </div>
+            <p style={{ margin: '6px 0 10px', fontSize: 15, color: 'var(--text-muted)' }}>
+              Hiển thị danh sách các buổi học bạn đã nhập để chọn đúng buổi cần ôn.
+            </p>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <span className="badge badge-success">{sessionDecks.length} buổi đã nhập</span>
+              {activeSession && scopeMode === 'sessions' && (
+                <span className="badge badge-info">Đang mở: {activeSession.name}</span>
               )}
-
-              <div style={{ marginTop: 'auto', paddingTop: 8, display: 'flex', justifyContent: 'space-between', fontSize: 13.5, color: 'var(--text-light)' }}>
-                <span>{w.deckName}</span>
-                <span>SRS cấp {w.repetitions} · {w.correctCount}✓</span>
-              </div>
             </div>
-          ))}
-        </div>
-      )}
-
-      {/* TAB 2: Flashcards SRS */}
-      {tab === 'flashcard' && currentWord && (
-        <div style={{ maxWidth: 660, margin: '0 auto', width: '100%', display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div style={{ textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>
-            Thẻ ngẫu nhiên {studyIdx + 1} / {studyWords.length} · Bấm vào thẻ để lật xem nghĩa
           </div>
+        </button>
+      </div>
 
-          <div className="flashcard" onClick={() => setFlipped((f) => !f)}>
-            <span className="badge badge-info" style={{ marginBottom: 12 }}>{currentWord.deckName}</span>
-            <div style={{ fontSize: 40, fontWeight: 800, letterSpacing: '-0.02em' }}>{currentWord.word}</div>
-            <div className="mono" style={{ fontSize: 17, color: 'var(--text-light)', marginTop: 6 }}>
-              {currentWord.partOfSpeech} {currentWord.phonetic}
-            </div>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              style={{ marginTop: 14 }}
-              onClick={(e) => {
-                e.stopPropagation();
-                speakEnglish(currentWord.word);
-              }}
-            >
-              <Volume2 size={15} /> Nghe phát âm
-            </button>
-
-            {flipped ? (
-              <div style={{ marginTop: 22, paddingTop: 18, borderTop: '1px solid var(--border)', width: '100%' }}>
-                <div style={{ fontSize: 22, fontWeight: 800, color: '#0d9488' }}>{currentWord.meaningVi}</div>
-                {currentWord.exampleEn && (
-                  <p style={{ margin: '10px 0 0', fontSize: 14, color: 'var(--text-muted)' }}>
-                    {currentWord.exampleEn}
-                    {currentWord.exampleVi && <span style={{ display: 'block', marginTop: 4 }}>{currentWord.exampleVi}</span>}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <div style={{ marginTop: 22, fontSize: 13, color: 'var(--text-light)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                <RotateCw size={14} /> Bấm vào thẻ để xem đáp án
-              </div>
-            )}
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
-            <button type="button" className="btn btn-danger" onClick={() => handleRateCard(1)}>Quên (1 ngày)</button>
-            <button type="button" className="btn btn-secondary" onClick={() => handleRateCard(3)}>Khó</button>
-            <button type="button" className="btn btn-primary" onClick={() => handleRateCard(4)}>Nhớ tốt</button>
-            <button type="button" className="btn btn-teal" onClick={() => handleRateCard(5)}>Rất dễ</button>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 3: Gemini Meaning Quiz */}
-      {tab === 'ai-quiz' && currentWord && (
-        <div className="card" style={{ maxWidth: 660, margin: '0 auto', width: '100%' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-            <span className="badge badge-info">Từ ngẫu nhiên {studyIdx + 1} / {studyWords.length}</span>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => speakEnglish(currentWord.word)}>
-              <Volume2 size={16} /> Nghe từ
+      {/* STEP 2 (ONLY WHEN "TỪ VỰNG THEO BUỔI" IS SELECTED): LIST OF USER SESSIONS */}
+      {scopeMode === 'sessions' && (
+        <div className="card" style={{ background: '#fcfdff' }}>
+          <div className="card-header">
+            <h3 className="card-title">
+              <CalendarDays size={20} color="#0d9488" /> Các buổi học bạn đã nhập ({sessionDecks.length})
+            </h3>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowImportForm(true)}>
+              <Plus size={15} /> Nhập thêm buổi mới
             </button>
           </div>
 
-          <div style={{ textAlign: 'center', padding: '16px 0' }}>
-            <div style={{ fontSize: 32, fontWeight: 800 }}>{currentWord.word}</div>
-            <div className="mono" style={{ color: 'var(--text-light)', marginTop: 4 }}>
-              {currentWord.partOfSpeech} {currentWord.phonetic}
-            </div>
-            {currentWord.exampleEn && (
-              <p style={{ marginTop: 12, fontSize: 14, color: 'var(--text-muted)', fontStyle: 'italic' }}>
-                "{currentWord.exampleEn}"
+          {sessionDecks.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '28px 16px' }}>
+              <p style={{ color: 'var(--text-muted)', fontSize: 16, marginBottom: 14 }}>
+                Bạn chưa nhập buổi học nào. Bấm nút bên dưới để dán danh sách từ vựng của buổi đầu tiên!
               </p>
-            )}
-          </div>
+              <button type="button" className="btn btn-primary" onClick={() => setShowImportForm(true)}>
+                <Upload size={16} /> Nhập buổi học đầu tiên
+              </button>
+            </div>
+          ) : (
+            <div className="vocab-sessions-grid">
+              {sessionDecks.map((session) => {
+                const isSelected = selectedSessionId === session.id;
+                return (
+                  <div
+                    key={session.id}
+                    className={`vocab-session-card ${isSelected ? 'active' : ''}`}
+                    onClick={() => {
+                      handleStopAudio();
+                      setSelectedSessionId(session.id);
+                      window.setTimeout(() => {
+                        studyWorkspaceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                      }, 60);
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        {isSelected && <CheckCircle2 size={18} color="#2563eb" />}
+                        <strong style={{ fontSize: 17 }}>{session.name}</strong>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ padding: 5 }}
+                        title="Xóa buổi này"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteSession(session.id, session.name);
+                        }}
+                      >
+                        <Trash2 size={15} color="#dc2626" />
+                      </button>
+                    </div>
 
-          <div style={{ marginTop: 10 }}>
-            <label className="label">Nhập nghĩa tiếng Việt (Gemini chấp nhận cả từ đồng nghĩa)</label>
-            <input
-              className="input"
-              value={quizAnswer}
-              onChange={(e) => setQuizAnswer(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key !== 'Enter' || e.repeat || e.nativeEvent.isComposing) return;
-                e.preventDefault();
-                if (quizChecking) return;
-                if (quizResult) {
-                  advanceQuiz();
-                } else {
-                  handleCheckQuiz();
-                }
-              }}
-              placeholder={quizResult ? 'Nhấn Enter để sang từ tiếp theo...' : 'Gõ nghĩa tiếng Việt rồi nhấn Enter để chấm...'}
-            />
-          </div>
-
-          <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
-            <button type="button" className="btn btn-primary" onClick={handleCheckQuiz} disabled={quizChecking}>
-              {quizChecking ? <Loader2 size={15} className="spin" /> : <Check size={15} />} Kiểm tra bằng Gemini
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={advanceQuiz}
-            >
-              Từ tiếp theo →
-            </button>
-          </div>
-
-          {quizResult && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12, marginTop: 16 }}>
-              <div
-                className="card"
-                style={{
-                  background:
-                    exactResult?.verdict === 'correct'
-                      ? '#f0fdf4'
-                      : exactResult?.verdict === 'partial'
-                        ? '#fffbeb'
-                        : '#fef2f2',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-                  <strong>So với nghĩa bạn nhập</strong>
-                  <span className="badge badge-info">{exactResult?.score ?? 0}%</span>
-                </div>
-                <div style={{ marginTop: 8, fontSize: 14 }}>
-                  Nghĩa đã nhập: <strong>{currentWord.meaningVi}</strong>
-                </div>
-                {exactResult?.matched.length ? (
-                  <div style={{ marginTop: 6, color: '#166534', fontSize: 13.5 }}>
-                    Khớp: {exactResult.matched.join(', ')}
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
+                      <span className="badge badge-neutral">{session.liveTotal} từ</span>
+                      <span className="badge badge-info">{session.liveSingle} từ đơn</span>
+                      <span className="badge badge-warning">{session.livePhrase} cụm từ</span>
+                    </div>
                   </div>
-                ) : (
-                  <div style={{ marginTop: 6, color: '#b91c1c', fontSize: 13.5 }}>
-                    Chưa khớp nghĩa đã nhập.
-                  </div>
-                )}
-              </div>
-
-              <div
-                className="card"
-                style={{
-                  background:
-                    quizResult.verdict === 'correct'
-                      ? '#f0fdf4'
-                      : quizResult.verdict === 'partial'
-                        ? '#fffbeb'
-                        : '#fef2f2',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-                  <strong>Gemini đánh giá</strong>
-                  <span className="badge badge-info">{quizResult.score}%</span>
-                </div>
-                <div style={{ marginTop: 8, fontSize: 14 }}>{quizResult.feedback_vi}</div>
-                <div style={{ marginTop: 6, fontSize: 13.5, color: 'var(--text-muted)' }}>
-                  Kết luận: <strong>{quizResult.verdict === 'correct' ? 'Đúng' : quizResult.verdict === 'partial' ? 'Gần đúng' : 'Chưa đúng'}</strong>
-                </div>
-              </div>
+                );
+              })}
             </div>
           )}
         </div>
       )}
 
-      {words.length === 0 && (
-        <div className="card" style={{ textAlign: 'center', padding: 36 }}>
-          <BookOpen size={36} color="#94a3b8" />
-          <p style={{ color: 'var(--text-muted)' }}>Chưa có từ vựng nào khớp bộ lọc hiện tại.</p>
+      {/* STEP 3: UNIFIED 4-MODE STUDY WORKSPACE (SHOWN FOR BOTH "TẤT CẢ TỪ VỰNG" AND SELECTED SESSION) */}
+      {showStudyArea ? (
+        <div ref={studyWorkspaceRef} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+          {/* Active Scope Toolbar */}
+          <div className="card" style={{ padding: 18 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--primary)', textTransform: 'uppercase' }}>
+                  {scopeMode === 'all' ? 'Phạm vi: Tất cả từ vựng' : 'Phạm vi: Buổi học đang chọn'}
+                </div>
+                <h3 style={{ margin: '4px 0 0', fontSize: 22 }}>
+                  {scopeMode === 'all' ? 'Tất cả từ vựng' : activeSession?.name}{' '}
+                  <span style={{ fontSize: 16, fontWeight: 500, color: 'var(--text-muted)' }}>
+                    ({scopedWords.length} từ)
+                  </span>
+                </h3>
+              </div>
+
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                <div style={{ position: 'relative', minWidth: 230 }}>
+                  <Search size={16} style={{ position: 'absolute', left: 12, top: 12, color: '#94a3b8' }} />
+                  <input
+                    className="input"
+                    style={{ paddingLeft: 36, paddingTop: 8, paddingBottom: 8 }}
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Tìm nhanh trong bộ này..."
+                  />
+                </div>
+
+                {sessionPlaying ? (
+                  <button type="button" className="btn btn-danger btn-sm" onClick={handleStopAudio}>
+                    Dừng nghe
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() =>
+                      handlePlayWords(
+                        studyMode === 'single'
+                          ? scopedSingleWords
+                          : studyMode === 'phrase'
+                            ? scopedPhraseWords
+                            : activeInteractiveWords
+                      )
+                    }
+                  >
+                    <Volume2 size={16} /> Nghe ngẫu nhiên
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* 4 CLEAR STUDY MODE TILES: FLASHCARD | TỪ ĐƠN | CỤM TỪ | KIỂM TRA */}
+            <div className="vocab-mode-grid">
+              <button
+                type="button"
+                className={`vocab-mode-tile ${studyMode === 'flashcard' ? 'active' : ''}`}
+                onClick={() => {
+                  setStudyMode('flashcard');
+                  setStudyQueue(shuffleArray(activeInteractiveWords));
+                  setStudyIdx(0);
+                  setFlipped(false);
+                }}
+              >
+                <RotateCw size={22} />
+                <div>
+                  <div className="vocab-mode-title">Học Flashcard</div>
+                  <div className="vocab-mode-sub">Lật thẻ SRS · {scopedWords.length} thẻ</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className={`vocab-mode-tile ${studyMode === 'single' ? 'active' : ''}`}
+                onClick={() => setStudyMode('single')}
+              >
+                <Type size={22} />
+                <div>
+                  <div className="vocab-mode-title">Theo Từ đơn</div>
+                  <div className="vocab-mode-sub">{scopedSingleWords.length} từ đơn</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className={`vocab-mode-tile ${studyMode === 'phrase' ? 'active' : ''}`}
+                onClick={() => setStudyMode('phrase')}
+              >
+                <MessageSquareText size={22} />
+                <div>
+                  <div className="vocab-mode-title">Theo Cụm từ</div>
+                  <div className="vocab-mode-sub">{scopedPhraseWords.length} cụm từ</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className={`vocab-mode-tile ${studyMode === 'quiz' ? 'active' : ''}`}
+                onClick={() => {
+                  setStudyMode('quiz');
+                  setStudyQueue(shuffleArray(activeInteractiveWords));
+                  setStudyIdx(0);
+                  setQuizAnswer('');
+                  setQuizResult(null);
+                  setExactResult(null);
+                }}
+              >
+                <ClipboardCheck size={22} />
+                <div>
+                  <div className="vocab-mode-title">Kiểm tra</div>
+                  <div className="vocab-mode-sub">Chấm nghĩa AI & đối chiếu</div>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {/* MODE 1: FLASHCARD */}
+          {studyMode === 'flashcard' && (
+            <div style={{ maxWidth: 720, margin: '0 auto', width: '100%', display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {/* Sub-filter inside Flashcard */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <div className="tabs">
+                  {([
+                    ['all', `Tất cả (${scopedWords.length})`],
+                    ['single', `Chỉ Từ đơn (${scopedSingleWords.length})`],
+                    ['phrase', `Chỉ Cụm từ (${scopedPhraseWords.length})`],
+                  ] as Array<[ContentSubFilter, string]>).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      className={`tab-btn ${contentSubFilter === val ? 'active' : ''}`}
+                      onClick={() => setContentSubFilter(val)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setStudyQueue(shuffleArray(activeInteractiveWords));
+                    setStudyIdx(0);
+                    setFlipped(false);
+                  }}
+                >
+                  <Shuffle size={15} /> Trộn thẻ
+                </button>
+              </div>
+
+              {currentCard ? (
+                <>
+                  <div style={{ textAlign: 'center', fontSize: 14.5, color: 'var(--text-muted)' }}>
+                    Thẻ {studyIdx + 1} / {studyQueue.length} · Bấm vào thẻ để lật xem nghĩa
+                  </div>
+
+                  <div className="flashcard" onClick={() => setFlipped((f) => !f)}>
+                    <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+                      <span className="badge badge-info">{currentCard.deckName}</span>
+                      <span className={`badge ${isPhraseWord(currentCard) ? 'badge-warning' : 'badge-neutral'}`}>
+                        {isPhraseWord(currentCard) ? 'Cụm từ' : 'Từ đơn'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 40, fontWeight: 800, letterSpacing: '-0.02em' }}>{currentCard.word}</div>
+                    <div className="mono" style={{ fontSize: 17, color: 'var(--text-light)', marginTop: 6 }}>
+                      {currentCard.partOfSpeech} {currentCard.phonetic}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ marginTop: 16 }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        speakEnglish(currentCard.word);
+                      }}
+                    >
+                      <Volume2 size={16} /> Nghe phát âm
+                    </button>
+
+                    {flipped ? (
+                      <div style={{ marginTop: 24, paddingTop: 20, borderTop: '1px solid var(--border)', width: '100%' }}>
+                        <div style={{ fontSize: 24, fontWeight: 800, color: '#0d9488' }}>{currentCard.meaningVi}</div>
+                        {currentCard.exampleEn && (
+                          <p style={{ margin: '10px 0 0', fontSize: 15, color: 'var(--text-muted)' }}>
+                            {currentCard.exampleEn}
+                            {currentCard.exampleVi && <span style={{ display: 'block', marginTop: 4 }}>{currentCard.exampleVi}</span>}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <div style={{ marginTop: 24, fontSize: 14.5, color: 'var(--text-light)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <RotateCw size={15} /> Bấm vào thẻ để xem nghĩa tiếng Việt
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
+                    <button type="button" className="btn btn-danger" onClick={() => handleRateCard(1)}>
+                      Quên (1 ngày)
+                    </button>
+                    <button type="button" className="btn btn-secondary" onClick={() => handleRateCard(3)}>
+                      Khó
+                    </button>
+                    <button type="button" className="btn btn-primary" onClick={() => handleRateCard(4)}>
+                      Nhớ tốt
+                    </button>
+                    <button type="button" className="btn btn-teal" onClick={() => handleRateCard(5)}>
+                      Rất dễ
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="card" style={{ textAlign: 'center', padding: 36 }}>
+                  <p style={{ color: 'var(--text-muted)' }}>Chưa có từ nào phù hợp để lật Flashcard.</p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* MODE 2: TỪ ĐƠN */}
+          {studyMode === 'single' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div className="card" style={{ padding: '14px 18px', background: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <strong style={{ fontSize: 16 }}>Danh sách Từ đơn ({scopedSingleWords.length} từ)</strong>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={scopedSingleWords.length === 0}
+                    onClick={() => {
+                      setContentSubFilter('single');
+                      setStudyMode('flashcard');
+                    }}
+                  >
+                    <RotateCw size={15} /> Flashcard Từ đơn
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={scopedSingleWords.length === 0}
+                    onClick={() => {
+                      setContentSubFilter('single');
+                      setStudyMode('quiz');
+                    }}
+                  >
+                    <ClipboardCheck size={15} /> Kiểm tra Từ đơn
+                  </button>
+                </div>
+              </div>
+              {renderWordCardsGrid(scopedSingleWords, 'Chưa có Từ đơn nào trong bộ đang chọn.')}
+            </div>
+          )}
+
+          {/* MODE 3: CỤM TỪ */}
+          {studyMode === 'phrase' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div className="card" style={{ padding: '14px 18px', background: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <strong style={{ fontSize: 16 }}>Danh sách Cụm từ ({scopedPhraseWords.length} cụm)</strong>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={scopedPhraseWords.length === 0}
+                    onClick={() => {
+                      setContentSubFilter('phrase');
+                      setStudyMode('flashcard');
+                    }}
+                  >
+                    <RotateCw size={15} /> Flashcard Cụm từ
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={scopedPhraseWords.length === 0}
+                    onClick={() => {
+                      setContentSubFilter('phrase');
+                      setStudyMode('quiz');
+                    }}
+                  >
+                    <ClipboardCheck size={15} /> Kiểm tra Cụm từ
+                  </button>
+                </div>
+              </div>
+              {renderWordCardsGrid(
+                scopedPhraseWords,
+                'Chưa có Cụm từ nào trong bộ đang chọn (các từ có từ 2 chữ trở lên sẽ tự xếp vào mục Cụm từ).'
+              )}
+            </div>
+          )}
+
+          {/* MODE 4: KIỂM TRA (DUAL GRADING + ENTER TO ADVANCE) */}
+          {studyMode === 'quiz' && (
+            <div style={{ maxWidth: 720, margin: '0 auto', width: '100%', display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <div className="tabs">
+                  {([
+                    ['all', `Tất cả (${scopedWords.length})`],
+                    ['single', `Chỉ Từ đơn (${scopedSingleWords.length})`],
+                    ['phrase', `Chỉ Cụm từ (${scopedPhraseWords.length})`],
+                  ] as Array<[ContentSubFilter, string]>).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      className={`tab-btn ${contentSubFilter === val ? 'active' : ''}`}
+                      onClick={() => setContentSubFilter(val)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setStudyQueue(shuffleArray(activeInteractiveWords));
+                    setStudyIdx(0);
+                    setQuizAnswer('');
+                    setQuizResult(null);
+                    setExactResult(null);
+                  }}
+                >
+                  <Shuffle size={15} /> Trộn câu hỏi
+                </button>
+              </div>
+
+              {currentCard ? (
+                <div className="card">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <span className="badge badge-info">
+                        Câu {studyIdx + 1} / {studyQueue.length}
+                      </span>
+                      <span className={`badge ${isPhraseWord(currentCard) ? 'badge-warning' : 'badge-neutral'}`}>
+                        {isPhraseWord(currentCard) ? 'Cụm từ' : 'Từ đơn'}
+                      </span>
+                    </div>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => speakEnglish(currentCard.word)}>
+                      <Volume2 size={17} /> Nghe từ
+                    </button>
+                  </div>
+
+                  <div style={{ textAlign: 'center', padding: '18px 0' }}>
+                    <div style={{ fontSize: 36, fontWeight: 800 }}>{currentCard.word}</div>
+                    <div className="mono" style={{ color: 'var(--text-light)', marginTop: 4 }}>
+                      {currentCard.partOfSpeech} {currentCard.phonetic}
+                    </div>
+                    {currentCard.exampleEn && (
+                      <p style={{ marginTop: 12, fontSize: 15, color: 'var(--text-muted)', fontStyle: 'italic' }}>
+                        "{currentCard.exampleEn}"
+                      </p>
+                    )}
+                  </div>
+
+                  <div style={{ marginTop: 10 }}>
+                    <label className="label">Nhập nghĩa tiếng Việt (nhấn Enter để chấm · nhấn Enter lần nữa để qua từ mới)</label>
+                    <input
+                      className="input"
+                      value={quizAnswer}
+                      onChange={(e) => setQuizAnswer(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Enter' || e.repeat || e.nativeEvent.isComposing) return;
+                        e.preventDefault();
+                        if (quizChecking) return;
+                        if (quizResult) {
+                          advanceQuiz();
+                        } else {
+                          handleCheckQuiz();
+                        }
+                      }}
+                      placeholder={
+                        quizResult
+                          ? 'Nhấn Enter để sang từ tiếp theo...'
+                          : 'Gõ nghĩa tiếng Việt rồi nhấn Enter để chấm...'
+                      }
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 10, marginTop: 14, flexWrap: 'wrap' }}>
+                    <button type="button" className="btn btn-primary" onClick={handleCheckQuiz} disabled={quizChecking}>
+                      {quizChecking ? <Loader2 size={16} className="spin" /> : <Check size={16} />} Kiểm tra nghĩa
+                    </button>
+                    <button type="button" className="btn btn-secondary" onClick={advanceQuiz}>
+                      Từ tiếp theo →
+                    </button>
+                  </div>
+
+                  {quizResult && (
+                    <div className="grid-2" style={{ gap: 12, marginTop: 18 }}>
+                      <div
+                        className="card"
+                        style={{
+                          padding: 16,
+                          background:
+                            exactResult?.verdict === 'correct'
+                              ? '#f0fdf4'
+                              : exactResult?.verdict === 'partial'
+                                ? '#fffbeb'
+                                : '#fef2f2',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                          <strong>So với nghĩa bạn nhập</strong>
+                          <span className="badge badge-info">{exactResult?.score ?? 0}%</span>
+                        </div>
+                        <div style={{ marginTop: 8, fontSize: 15 }}>
+                          Nghĩa đã nhập: <strong>{currentCard.meaningVi}</strong>
+                        </div>
+                        {exactResult?.matched.length ? (
+                          <div style={{ marginTop: 6, color: '#166534', fontSize: 14 }}>
+                            Khớp: {exactResult.matched.join(', ')}
+                          </div>
+                        ) : (
+                          <div style={{ marginTop: 6, color: '#b91c1c', fontSize: 14 }}>
+                            Chưa khớp nghĩa đã nhập.
+                          </div>
+                        )}
+                      </div>
+
+                      <div
+                        className="card"
+                        style={{
+                          padding: 16,
+                          background:
+                            quizResult.verdict === 'correct'
+                              ? '#f0fdf4'
+                              : quizResult.verdict === 'partial'
+                                ? '#fffbeb'
+                                : '#fef2f2',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                          <strong>AI đánh giá ngữ nghĩa</strong>
+                          <span className="badge badge-info">{quizResult.score}%</span>
+                        </div>
+                        <div style={{ marginTop: 8, fontSize: 15 }}>{quizResult.feedback_vi}</div>
+                        <div style={{ marginTop: 6, fontSize: 14, color: 'var(--text-muted)' }}>
+                          Kết luận:{' '}
+                          <strong>
+                            {quizResult.verdict === 'correct'
+                              ? 'Đúng'
+                              : quizResult.verdict === 'partial'
+                                ? 'Gần đúng'
+                                : 'Chưa đúng'}
+                          </strong>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="card" style={{ textAlign: 'center', padding: 36 }}>
+                  <p style={{ color: 'var(--text-muted)' }}>Chưa có từ nào phù hợp để kiểm tra.</p>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="card" style={{ textAlign: 'center', padding: 34, background: '#f8fafc' }}>
+          <CalendarDays size={36} color="#2563eb" />
+          <div style={{ fontWeight: 700, fontSize: 18, marginTop: 10 }}>Chọn một buổi học ở phía trên</div>
+          <p style={{ color: 'var(--text-muted)', marginTop: 6 }}>
+            Sau khi chọn buổi, bạn sẽ thấy ngay 4 chế độ học: <strong>Flashcard</strong>, <strong>Từ đơn</strong>,{' '}
+            <strong>Cụm từ</strong> và <strong>Kiểm tra</strong>.
+          </p>
         </div>
       )}
     </div>
