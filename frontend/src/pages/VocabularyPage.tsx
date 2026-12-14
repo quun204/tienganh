@@ -303,11 +303,14 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
   const [quizChecking, setQuizChecking] = useState(false);
   const [quizResult, setQuizResult] = useState<MeaningGrading | null>(null);
   const [exactResult, setExactResult] = useState<ExactComparison | null>(null);
+  const [ctrlReplayFlash, setCtrlReplayFlash] = useState(false);
 
   const studyWorkspaceRef = useRef<HTMLDivElement | null>(null);
   const autoSpeakRunId = useRef(0);
   const autoSpeakTimerRef = useRef<number | null>(null);
   const mcqAutoNextTimerRef = useRef<number | null>(null);
+  const ctrlPressedAloneRef = useRef(false);
+  const ctrlFlashTimerRef = useRef<number | null>(null);
 
   const loadData = async (autoPushLocal = true) => {
     try {
@@ -428,6 +431,10 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
       sessionRunId.current += 1;
       stopAutoSpeak();
       clearMcqTimer();
+      if (ctrlFlashTimerRef.current !== null) {
+        window.clearTimeout(ctrlFlashTimerRef.current);
+        ctrlFlashTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -643,12 +650,39 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
     };
   }, [currentCard?.id, studyIdx, studyMode, quizFormat, mcqDirection, showStudyArea, autoReadEnabled, sessionPlaying]);
 
-  // Keyboard shortcuts: Right Arrow (→) next word; 1-4 / A-D select MCQ answer; Enter advance after MCQ answer
+  const replayCurrentCard = () => {
+    if (!currentCard) return;
+    if (studyMode === 'quiz' && quizFormat === 'mcq' && mcqDirection === 'vi-en' && mcqSelectedIdx === null) {
+      return;
+    }
+    stopAutoSpeak();
+    const spokenText = cleanWordForClassification(currentCard.word) || currentCard.word;
+    speakEnglish(spokenText, 0.9);
+    setCtrlReplayFlash(true);
+    if (ctrlFlashTimerRef.current !== null) {
+      window.clearTimeout(ctrlFlashTimerRef.current);
+    }
+    ctrlFlashTimerRef.current = window.setTimeout(() => {
+      setCtrlReplayFlash(false);
+      ctrlFlashTimerRef.current = null;
+    }, 380);
+  };
+
+  // Keyboard shortcuts: Ctrl replay pronunciation; Right Arrow (→) next word; 1-4 / A-D select MCQ answer; Enter advance after MCQ answer
   useEffect(() => {
     if (!showStudyArea || (studyMode !== 'flashcard' && studyMode !== 'quiz')) return;
     if (showImportForm || showAddForm || studyQueue.length === 0) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Tap-Ctrl-alone to replay pronunciation (ignores Ctrl+C / Ctrl+V / Ctrl+A / Ctrl+F combos)
+      if (e.key === 'Control') {
+        if (!e.repeat && !e.altKey && !e.metaKey && !e.shiftKey) {
+          ctrlPressedAloneRef.current = true;
+        }
+        return;
+      }
+      ctrlPressedAloneRef.current = false;
+
       if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
       const target = e.target as HTMLInputElement | HTMLTextAreaElement | null;
       const isTextField = Boolean(
@@ -697,9 +731,44 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
       }
     };
 
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Control' && ctrlPressedAloneRef.current) {
+        ctrlPressedAloneRef.current = false;
+        const target = e.target as HTMLInputElement | HTMLTextAreaElement | null;
+        if (target?.placeholder?.toLowerCase().includes('tìm')) {
+          return;
+        }
+        replayCurrentCard();
+      }
+    };
+
+    const cancelCtrl = () => {
+      ctrlPressedAloneRef.current = false;
+    };
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showStudyArea, studyMode, quizFormat, mcqSelectedIdx, mcqOptions, showImportForm, showAddForm, studyQueue.length, quizResult]);
+    window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('mousedown', cancelCtrl);
+    window.addEventListener('blur', cancelCtrl);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('mousedown', cancelCtrl);
+      window.removeEventListener('blur', cancelCtrl);
+    };
+  }, [
+    showStudyArea,
+    studyMode,
+    quizFormat,
+    mcqDirection,
+    mcqSelectedIdx,
+    mcqOptions,
+    currentCard?.id,
+    showImportForm,
+    showAddForm,
+    studyQueue.length,
+    quizResult,
+  ]);
 
   const handleAutoTranslate = async () => {
     if (!newWord.trim()) return;
@@ -1399,7 +1468,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
               {currentCard ? (
                 <>
                   <div style={{ textAlign: 'center', fontSize: 14.5, color: 'var(--text-muted)' }}>
-                    Thẻ {studyIdx + 1} / {studyQueue.length} · Bấm vào thẻ để lật · Nhấn phím <strong>→</strong> để sang từ tiếp theo
+                    Thẻ {studyIdx + 1} / {studyQueue.length} · Bấm vào thẻ để lật · Nhấn <strong>Ctrl</strong> nghe lại · Nhấn <strong>→</strong> sang từ tiếp theo
                   </div>
 
                   <div className="flashcard" onClick={() => setFlipped((f) => !f)}>
@@ -1416,14 +1485,14 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                     </div>
                     <button
                       type="button"
-                      className="btn btn-secondary btn-sm"
+                      className={`btn btn-sm ${ctrlReplayFlash ? 'btn-primary' : 'btn-secondary'}`}
                       style={{ marginTop: 16 }}
                       onClick={(e) => {
                         e.stopPropagation();
-                        speakEnglish(cleanWordForClassification(currentCard.word) || currentCard.word);
+                        replayCurrentCard();
                       }}
                     >
-                      <Volume2 size={16} /> Nghe phát âm
+                      <Volume2 size={16} /> Nghe phát âm (Ctrl)
                     </button>
 
                     {flipped ? (
@@ -1700,10 +1769,10 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                       {(quizFormat === 'typing' || mcqDirection === 'en-vi' || mcqSelectedIdx !== null) && (
                         <button
                           type="button"
-                          className="btn btn-ghost btn-sm"
-                          onClick={() => speakEnglish(cleanWordForClassification(currentCard.word) || currentCard.word)}
+                          className={`btn btn-sm ${ctrlReplayFlash ? 'btn-primary' : 'btn-ghost'}`}
+                          onClick={replayCurrentCard}
                         >
-                          <Volume2 size={17} /> Nghe từ
+                          <Volume2 size={17} /> Nghe từ (Ctrl)
                         </button>
                       )}
                     </div>
@@ -1817,7 +1886,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                         }}
                       >
                         <span>
-                          Phím tắt: <strong>1–4</strong> hoặc <strong>A–D</strong> để chọn nhanh · <strong>→</strong> để sang câu tiếp
+                          Phím tắt: <strong>1–4</strong> / <strong>A–D</strong> chọn nhanh · <strong>Ctrl</strong> nghe lại · <strong>→</strong> sang câu tiếp
                         </span>
                         <button type="button" className="btn btn-secondary btn-sm" onClick={advanceQuiz}>
                           Bỏ qua / Câu tiếp (→)
@@ -1829,7 +1898,7 @@ export const VocabularyPage: React.FC<Props> = ({ onToast }) => {
                     <>
                       <div style={{ marginTop: 10 }}>
                         <label className="label">
-                          Nhập nghĩa tiếng Việt (nhấn <strong>Enter</strong> để chấm · nhấn <strong>→</strong> hoặc <strong>Enter</strong> lần nữa để sang từ tiếp theo)
+                          Nhập nghĩa tiếng Việt (<strong>Enter</strong> để chấm · <strong>Ctrl</strong> nghe lại · <strong>→</strong> hoặc <strong>Enter</strong> lần nữa sang từ tiếp theo)
                         </label>
                         <input
                           className="input"
