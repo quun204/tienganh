@@ -1,4 +1,4 @@
-export type PageKey = 'dashboard' | 'listening' | 'toeic' | 'vocab' | 'speaking' | 'reading' | 'writing' | 'games';
+export type PageKey = 'dashboard' | 'listening' | 'toeic' | 'vocab' | 'speaking' | 'reading' | 'writing' | 'games' | 'letters';
 
 export interface ServiceStatusItem {
   key: string;

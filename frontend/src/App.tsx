@@ -5,15 +5,29 @@ import { GlobalSelectionTranslator } from './components/GlobalSelectionTranslato
 import { Layout } from './components/Layout';
 import { DashboardPage } from './pages/DashboardPage';
 import { GamesPage } from './pages/GamesPage';
+import { LettersPage } from './pages/LettersPage';
 import { ListeningPage } from './pages/ListeningPage';
 import { ReadingPage } from './pages/ReadingPage';
 import { SpeakingPage } from './pages/SpeakingPage';
 import { ToeicPage } from './pages/ToeicPage';
 import { VocabularyPage } from './pages/VocabularyPage';
 import { WritingPage } from './pages/WritingPage';
+import { GraduationInvitationView } from './components/letters/GraduationInvitationView';
+import { decodeInvitationFromQuery, type GraduationInvitationData } from './utils/invitationShare';
 import type { DashboardSummary, PageKey } from './types';
 
+function readSharedInvitationFromUrl(): GraduationInvitationData | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get('invite');
+  if (!token) return null;
+  return decodeInvitationFromQuery(token);
+}
+
 export function App() {
+  const [sharedInvitation, setSharedInvitation] = useState<GraduationInvitationData | null>(() =>
+    readSharedInvitationFromUrl()
+  );
   const [activePage, setActivePage] = useState<PageKey>('toeic');
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [aiModalOpen, setAiModalOpen] = useState(false);
@@ -42,6 +56,28 @@ export function App() {
     const interval = window.setInterval(refreshSummary, 25000);
     return () => window.clearInterval(interval);
   }, []);
+
+  if (sharedInvitation) {
+    return (
+      <>
+        <GraduationInvitationView
+          data={sharedInvitation}
+          standalone
+          onExitStandalone={() => {
+            setSharedInvitation(null);
+            setActivePage('letters');
+            if (typeof window !== 'undefined') {
+              const url = new URL(window.location.href);
+              url.searchParams.delete('invite');
+              window.history.replaceState({}, '', url.toString());
+            }
+          }}
+          onToast={showToast}
+        />
+        {toastMsg && <div className="toast">{toastMsg}</div>}
+      </>
+    );
+  }
 
   return (
     <>
@@ -78,6 +114,7 @@ export function App() {
         {activePage === 'reading' && <ReadingPage onToast={showToast} />}
         {activePage === 'writing' && <WritingPage onToast={showToast} />}
         {activePage === 'games' && <GamesPage onToast={showToast} />}
+        {activePage === 'letters' && <LettersPage onToast={showToast} />}
       </Layout>
 
       <GlobalSelectionTranslator enabled={highlightTranslateEnabled} onToast={showToast} />

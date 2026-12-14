@@ -7,6 +7,7 @@ import {
   FileText,
   Gamepad2,
   Headphones,
+  Mail,
   Mic,
   PenTool,
   RefreshCw,
@@ -151,6 +152,13 @@ export const DashboardPage: React.FC<Props> = ({ summary, onNavigate, onRefresh,
               desc: 'Bàn cờ vua & quân cờ rõ nét, luật chuẩn FIDE (Nhập thành, Bắt tốt qua đường, Phong cấp) — đánh với AI hoặc 2 người.',
               icon: <Gamepad2 size={20} color="#2563eb" />,
               cta: 'Chơi Cờ Vua ngay',
+            },
+            {
+              key: 'letters' as PageKey,
+              title: '8. Tạo Thư Gửi — Thiệp Mời Tốt Nghiệp',
+              desc: 'Thiết kế thư mời tham dự Lễ Tốt Nghiệp hiệu ứng màu mè: phong bì 3D mở thư, pháo hoa Canvas, confetti & link gửi trực tiếp.',
+              icon: <Mail size={20} color="#db2777" />,
+              cta: 'Tạo thiệp tốt nghiệp',
             },
           ].map((item) => (
             <div

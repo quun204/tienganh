@@ -1587,3 +1587,1179 @@ select {
     padding: 20px;
   }
 }
+
+/* =====================================================================
+   LETTERS STUDIO & COLORFUL ANIMATED GRADUATION INVITATION
+   ===================================================================== */
+
+.letters-studio-grid {
+  display: grid;
+  grid-template-columns: minmax(360px, 460px) minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.letters-editor-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.letters-preview-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  position: sticky;
+  top: 20px;
+}
+
+.letters-preview-shell {
+  border-radius: 22px;
+  overflow: hidden;
+  box-shadow: 0 22px 54px rgba(15, 23, 42, 0.22);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.letters-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.letters-theme-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.letters-theme-card:hover {
+  border-color: #ec4899;
+  transform: translateY(-1px);
+}
+
+.letters-theme-card.active {
+  border-color: #db2777;
+  background: linear-gradient(135deg, #fdf2f8, #eff6ff);
+  box-shadow: 0 6px 18px rgba(219, 39, 119, 0.16);
+}
+
+.letters-theme-swatch {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45), 0 4px 10px rgba(15, 23, 42, 0.16);
+}
+
+.letters-toggle-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.letters-fx-pill {
+  border: 1.5px solid var(--border);
+  background: #f8fafc;
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.letters-fx-pill.on {
+  border-color: #c084fc;
+  background: linear-gradient(135deg, #fdf2f8, #f3e8ff, #ecfeff);
+  color: #6b21a8;
+  box-shadow: 0 3px 10px rgba(168, 85, 247, 0.15);
+}
+
+.letters-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* Stage Container */
+.grad-stage {
+  position: relative;
+  min-height: 760px;
+  padding: 36px 24px 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  isolation: isolate;
+  cursor: pointer;
+  user-select: none;
+}
+
+.grad-stage-standalone {
+  min-height: 100vh;
+  padding: 78px 20px 56px;
+}
+
+.grad-stage.theme-rainbow {
+  background: radial-gradient(circle at 18% 15%, #3b0764 0%, #1e1b4b 38%, #0f172a 76%, #020617 100%);
+  color: #ffffff;
+}
+
+.grad-stage.theme-royal-gold {
+  background: radial-gradient(circle at 50% 10%, #1e3a8a 0%, #0f172a 48%, #020617 100%);
+  color: #fefce8;
+}
+
+.grad-stage.theme-pastel-sakura {
+  background: linear-gradient(140deg, #fbcfe8 0%, #e9d5ff 35%, #bae6fd 70%, #a7f3d0 100%);
+  color: #1e1b4b;
+}
+
+.grad-stage.theme-cyber-holo {
+  background: radial-gradient(circle at 20% 20%, #2e1065 0%, #09090b 52%, #083344 100%);
+  color: #f8fafc;
+}
+
+/* Swirling Aurora Orbs */
+.grad-aurora-orb {
+  position: absolute;
+  border-radius: 999px;
+  filter: blur(70px);
+  opacity: 0.55;
+  pointer-events: none;
+  z-index: 0;
+  animation: gradOrbDrift 11s ease-in-out infinite alternate;
+}
+
+.grad-aurora-orb.orb-1 {
+  width: 340px;
+  height: 340px;
+  top: -80px;
+  left: -70px;
+  background: radial-gradient(circle, #ff0080, #ff8c00);
+}
+
+.grad-aurora-orb.orb-2 {
+  width: 360px;
+  height: 360px;
+  bottom: -90px;
+  right: -70px;
+  background: radial-gradient(circle, #00e5ff, #8b5cf6);
+  animation-delay: -3.5s;
+}
+
+.grad-aurora-orb.orb-3 {
+  width: 260px;
+  height: 260px;
+  top: 42%;
+  left: 52%;
+  background: radial-gradient(circle, #fde047, #34d399);
+  opacity: 0.36;
+  animation-delay: -6s;
+}
+
+.theme-royal-gold .grad-aurora-orb.orb-1 {
+  background: radial-gradient(circle, #f59e0b, #fbbf24);
+}
+.theme-royal-gold .grad-aurora-orb.orb-2 {
+  background: radial-gradient(circle, #38bdf8, #1d4ed8);
+}
+.theme-royal-gold .grad-aurora-orb.orb-3 {
+  background: radial-gradient(circle, #fde047, #f97316);
+}
+
+.theme-pastel-sakura .grad-aurora-orb.orb-1 {
+  background: radial-gradient(circle, #f472b6, #fda4af);
+  opacity: 0.65;
+}
+.theme-pastel-sakura .grad-aurora-orb.orb-2 {
+  background: radial-gradient(circle, #a855f7, #60a5fa);
+  opacity: 0.5;
+}
+
+.theme-cyber-holo .grad-aurora-orb.orb-1 {
+  background: radial-gradient(circle, #ec4899, #a855f7);
+}
+.theme-cyber-holo .grad-aurora-orb.orb-2 {
+  background: radial-gradient(circle, #06b6d4, #22d3ee);
+}
+
+/* Floating Festive Icons */
+.grad-floating-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 1;
+}
+
+.grad-float-item {
+  position: absolute;
+  bottom: -40px;
+  opacity: 0;
+  animation: gradFloatUp linear infinite;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.25));
+}
+
+.grad-celebration-canvas {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* Floating Sent Wishes */
+.grad-wish-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 8;
+}
+
+.grad-wish-bubble {
+  position: absolute;
+  bottom: 90px;
+  transform: translateX(-50%);
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(255, 0, 128, 0.92), rgba(139, 92, 246, 0.92), rgba(6, 182, 212, 0.92));
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 14px;
+  white-space: nowrap;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.3), 0 0 0 1.5px rgba(255, 255, 255, 0.5);
+  animation: gradWishRise 3.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Standalone Action Bar */
+.grad-standalone-bar {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 30;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.grad-glass-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(12px);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+
+.grad-glass-btn:hover {
+  transform: translateY(-2px);
+  background: rgba(15, 23, 42, 0.8);
+}
+
+.grad-glass-btn-accent {
+  background: linear-gradient(135deg, #ec4899, #8b5cf6, #06b6d4);
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+/* 3D Sealed Envelope Scene */
+.grad-envelope-scene {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  text-align: center;
+  padding: 20px 10px;
+}
+
+.grad-envelope-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 14.5px;
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+
+.theme-pastel-sakura .grad-envelope-kicker {
+  background: rgba(255, 255, 255, 0.72);
+  color: #7e22ce;
+  border-color: rgba(236, 72, 153, 0.35);
+}
+
+.grad-envelope-wrap {
+  position: relative;
+  width: min(390px, 88vw);
+  height: 262px;
+  perspective: 1200px;
+  cursor: pointer;
+  animation: gradEnvelopeFloat 3.4s ease-in-out infinite;
+}
+
+.grad-envelope-wrap:hover .grad-envelope-glow {
+  opacity: 0.95;
+  transform: scale(1.06);
+}
+
+.grad-envelope-glow {
+  position: absolute;
+  inset: -14px;
+  border-radius: 26px;
+  background: linear-gradient(125deg, #ff0080, #ff8c00, #ffe600, #00f5a0, #00c3ff, #a855f7, #ff0080);
+  background-size: 260% 260%;
+  filter: blur(22px);
+  opacity: 0.72;
+  transition: all 0.25s ease;
+  animation: gradRainbowShift 4.5s linear infinite;
+}
+
+.grad-envelope-body {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 20px;
+  background: linear-gradient(145deg, #312e81, #581c87 52%, #831843 100%);
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  box-shadow: 0 24px 52px rgba(0, 0, 0, 0.45);
+  overflow: visible;
+}
+
+.theme-royal-gold .grad-envelope-body {
+  background: linear-gradient(145deg, #0f172a, #1e3a8a 52%, #172554 100%);
+  border-color: #fbbf24;
+}
+
+.theme-pastel-sakura .grad-envelope-body {
+  background: linear-gradient(145deg, #f472b6, #c084fc 55%, #38bdf8 100%);
+  border-color: #ffffff;
+}
+
+.theme-cyber-holo .grad-envelope-body {
+  background: linear-gradient(145deg, #111827, #3b0764 52%, #0e7490 100%);
+  border-color: #22d3ee;
+}
+
+.grad-envelope-letter-peek {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  top: 18px;
+  height: 190px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #ffffff, #fef9c3, #fce7f3);
+  color: #1e1b4b;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  transition: transform 0.65s cubic-bezier(0.34, 1.56, 0.64, 1);
+  z-index: 1;
+}
+
+.grad-peek-cap {
+  font-size: 32px;
+}
+
+.grad-envelope-wrap.is-opening .grad-envelope-letter-peek {
+  transform: translateY(-95px) scale(1.06);
+}
+
+.grad-envelope-pocket {
+  position: absolute;
+  inset: 0;
+  border-radius: 18px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.22));
+  clip-path: polygon(0 28%, 50% 62%, 100% 28%, 100% 100%, 0 100%);
+  z-index: 2;
+  border-bottom: 2px solid rgba(255, 255, 255, 0.28);
+}
+
+.grad-envelope-flap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 58%;
+  border-radius: 18px 18px 0 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.08));
+  backdrop-filter: blur(4px);
+  clip-path: polygon(0 0, 100% 0, 50% 98%);
+  transform-origin: top center;
+  transition: transform 0.62s cubic-bezier(0.34, 1.4, 0.64, 1);
+  z-index: 3;
+}
+
+.grad-envelope-wrap.is-opening .grad-envelope-flap {
+  transform: rotateX(-178deg);
+}
+
+.grad-envelope-front-info {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 18px;
+  z-index: 4;
+  color: #ffffff;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.grad-envelope-to-label {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  font-weight: 800;
+  opacity: 0.85;
+}
+
+.grad-envelope-to-name {
+  font-size: 17px;
+  font-weight: 800;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.grad-wax-seal {
+  position: absolute;
+  top: 48%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 5;
+  width: 96px;
+  height: 96px;
+  border-radius: 999px;
+  border: 3px solid #fef08a;
+  background: radial-gradient(circle at 30% 25%, #fde047, #f59e0b 45%, #db2777 100%);
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  box-shadow: 0 10px 30px rgba(219, 39, 119, 0.55), 0 0 0 6px rgba(254, 240, 138, 0.24);
+  animation: gradSealPulse 1.8s ease-in-out infinite;
+  transition: transform 0.2s ease, opacity 0.25s ease;
+}
+
+.grad-wax-seal:hover {
+  transform: translate(-50%, -50%) scale(1.1);
+}
+
+.grad-envelope-wrap.is-opening .grad-wax-seal {
+  transform: translate(-50%, -50%) scale(1.6);
+  opacity: 0;
+}
+
+.grad-envelope-hint {
+  font-size: 14.5px;
+  opacity: 0.92;
+  max-width: 420px;
+}
+
+/* Main Opened Holographic Invitation Card */
+.grad-card-perspective {
+  position: relative;
+  z-index: 5;
+  width: min(680px, 100%);
+  transition: transform 0.14s ease-out;
+  will-change: transform;
+  animation: gradCardReveal 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.grad-card-rainbow-frame {
+  position: relative;
+  padding: 4px;
+  border-radius: 28px;
+  overflow: hidden;
+  box-shadow:
+    0 26px 70px rgba(0, 0, 0, 0.45),
+    0 0 42px rgba(236, 72, 153, 0.32),
+    0 0 70px rgba(56, 189, 248, 0.22);
+}
+
+.grad-card-rainbow-frame::before {
+  content: '';
+  position: absolute;
+  inset: -120%;
+  background: conic-gradient(
+    from 0deg,
+    #ff0080,
+    #ff8c00,
+    #ffe600,
+    #00f5a0,
+    #00d2ff,
+    #8b5cf6,
+    #ff0080
+  );
+  animation: gradBorderSpin 4.5s linear infinite;
+  z-index: 0;
+}
+
+.theme-royal-gold .grad-card-rainbow-frame::before {
+  background: conic-gradient(
+    from 0deg,
+    #f59e0b,
+    #fef08a,
+    #d97706,
+    #fde047,
+    #38bdf8,
+    #fef08a,
+    #f59e0b
+  );
+}
+
+.theme-pastel-sakura .grad-card-rainbow-frame::before {
+  background: conic-gradient(
+    from 0deg,
+    #f472b6,
+    #fde047,
+    #34d399,
+    #60a5fa,
+    #c084fc,
+    #fb7185,
+    #f472b6
+  );
+}
+
+.theme-cyber-holo .grad-card-rainbow-frame::before {
+  background: conic-gradient(
+    from 0deg,
+    #22d3ee,
+    #ec4899,
+    #a855f7,
+    #facc15,
+    #4ade80,
+    #22d3ee
+  );
+}
+
+.grad-card-inner {
+  position: relative;
+  z-index: 1;
+  border-radius: 24px;
+  padding: 34px 30px 28px;
+  text-align: center;
+  overflow: hidden;
+  background: linear-gradient(165deg, rgba(19, 16, 46, 0.94), rgba(30, 20, 62, 0.92), rgba(15, 23, 42, 0.95));
+  backdrop-filter: blur(18px);
+}
+
+.theme-royal-gold .grad-card-inner {
+  background: linear-gradient(165deg, rgba(10, 20, 52, 0.95), rgba(15, 23, 42, 0.96), rgba(30, 41, 82, 0.94));
+}
+
+.theme-pastel-sakura .grad-card-inner {
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.92), rgba(253, 242, 248, 0.92), rgba(240, 249, 255, 0.92));
+  color: #1e1b4b;
+}
+
+.theme-cyber-holo .grad-card-inner {
+  background: linear-gradient(165deg, rgba(9, 9, 22, 0.94), rgba(32, 12, 58, 0.93), rgba(8, 47, 73, 0.94));
+}
+
+.grad-holo-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  transition: opacity 0.25s ease;
+  z-index: 2;
+}
+
+.theme-pastel-sakura .grad-holo-sheen {
+  mix-blend-mode: soft-light;
+}
+
+.grad-corner-sparkle {
+  position: absolute;
+  font-size: 20px;
+  color: #fde047;
+  text-shadow: 0 0 12px rgba(253, 224, 71, 0.85);
+  pointer-events: none;
+  animation: gradSparkleTwinkle 2.2s ease-in-out infinite;
+}
+
+.theme-pastel-sakura .grad-corner-sparkle {
+  color: #ec4899;
+  text-shadow: 0 0 10px rgba(236, 72, 153, 0.45);
+}
+
+.grad-corner-sparkle.tl { top: 16px; left: 18px; }
+.grad-corner-sparkle.tr { top: 16px; right: 18px; animation-delay: 0.5s; }
+.grad-corner-sparkle.bl { bottom: 16px; left: 18px; animation-delay: 1s; }
+.grad-corner-sparkle.br { bottom: 16px; right: 18px; animation-delay: 1.5s; }
+
+/* Emblem / Avatar Ring */
+.grad-emblem-row {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+
+.grad-emblem-ring {
+  padding: 4px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ff0080, #ffd700, #00f5a0, #00c3ff, #a855f7);
+  background-size: 240% 240%;
+  animation: gradRainbowShift 3.5s linear infinite;
+  box-shadow: 0 0 28px rgba(255, 215, 0, 0.45);
+}
+
+.grad-cap-badge {
+  width: 82px;
+  height: 82px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 30% 25%, #fef08a, #f59e0b 45%, #7c3aed 100%);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 2px 10px rgba(255, 255, 255, 0.45);
+}
+
+.grad-avatar-img {
+  width: 96px;
+  height: 96px;
+  border-radius: 999px;
+  object-fit: cover;
+  display: block;
+  border: 2px solid #ffffff;
+}
+
+.grad-class-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 18px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  background: linear-gradient(90deg, rgba(255, 0, 128, 0.25), rgba(250, 204, 21, 0.25), rgba(6, 182, 212, 0.25));
+  border: 1px solid rgba(254, 240, 138, 0.55);
+  color: #fef08a;
+  margin-bottom: 12px;
+}
+
+.theme-pastel-sakura .grad-class-pill {
+  background: linear-gradient(90deg, #fce7f3, #f3e8ff, #e0f2fe);
+  border-color: #f472b6;
+  color: #9d174d;
+}
+
+.grad-main-title {
+  margin: 0;
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: clamp(23px, 3.6vw, 33px);
+  font-weight: 800;
+  line-height: 1.24;
+  letter-spacing: 0.02em;
+  background: linear-gradient(90deg, #ff7eb3, #fde047, #4ade80, #38bdf8, #e879f9, #ff7eb3);
+  background-size: 240% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: gradTextShimmer 3.8s linear infinite;
+}
+
+.theme-royal-gold .grad-main-title {
+  background: linear-gradient(90deg, #fde047, #fffbeb, #f59e0b, #fef08a, #f59e0b);
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.theme-pastel-sakura .grad-main-title {
+  background: linear-gradient(90deg, #db2777, #9333ea, #0284c7, #db2777);
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.grad-sub-title {
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  opacity: 0.78;
+}
+
+.grad-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 16px auto;
+  max-width: 340px;
+}
+
+.grad-divider-line {
+  flex: 1;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #ec4899, #fde047, #22d3ee, transparent);
+}
+
+.grad-divider-gem {
+  font-size: 19px;
+}
+
+/* Recipient Ribbon */
+.grad-recipient-box {
+  display: inline-block;
+  padding: 10px 24px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  margin-bottom: 16px;
+}
+
+.theme-pastel-sakura .grad-recipient-box {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: rgba(236, 72, 153, 0.3);
+}
+
+.grad-recipient-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #38bdf8;
+}
+
+.theme-pastel-sakura .grad-recipient-label {
+  color: #db2777;
+}
+
+.grad-recipient-name {
+  margin-top: 3px;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+/* Graduate Hero Name */
+.grad-graduate-hero {
+  margin: 6px 0 18px;
+}
+
+.grad-graduate-prefix {
+  font-size: 14px;
+  opacity: 0.82;
+}
+
+.grad-graduate-name {
+  margin-top: 4px;
+  font-family: 'Dancing Script', cursive;
+  font-size: clamp(38px, 6vw, 54px);
+  font-weight: 700;
+  line-height: 1.15;
+  background: linear-gradient(90deg, #fde047, #ff80bf, #67e8f9, #fde047);
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: gradTextShimmer 4.2s linear infinite;
+  filter: drop-shadow(0 4px 16px rgba(253, 224, 71, 0.25));
+}
+
+.theme-pastel-sakura .grad-graduate-name {
+  background: linear-gradient(90deg, #be185d, #7e22ce, #0369a1, #be185d);
+  background-size: 220% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: none;
+}
+
+.grad-degree-line {
+  margin-top: 6px;
+  font-size: 14.5px;
+  font-weight: 600;
+  opacity: 0.88;
+}
+
+/* Heartfelt Message Box */
+.grad-message-card {
+  position: relative;
+  margin: 0 auto 20px;
+  padding: 16px 20px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.04));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  text-align: center;
+}
+
+.theme-pastel-sakura .grad-message-card {
+  background: rgba(255, 255, 255, 0.86);
+  border-color: rgba(192, 132, 252, 0.35);
+}
+
+.grad-message-card p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.72;
+  white-space: pre-line;
+}
+
+/* 2x2 Event Details Grid */
+.grad-info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px;
+  text-align: left;
+  margin-bottom: 14px;
+}
+
+.grad-info-tile {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.theme-pastel-sakura .grad-info-tile {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(244, 114, 182, 0.28);
+}
+
+.grad-info-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.grad-info-icon.icon-pink { background: linear-gradient(135deg, #ec4899, #f43f5e); }
+.grad-info-icon.icon-amber { background: linear-gradient(135deg, #f59e0b, #ea580c); }
+.grad-info-icon.icon-cyan { background: linear-gradient(135deg, #06b6d4, #2563eb); }
+.grad-info-icon.icon-violet { background: linear-gradient(135deg, #8b5cf6, #d946ef); }
+
+.grad-info-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  opacity: 0.72;
+}
+
+.grad-info-value {
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  margin-top: 2px;
+}
+
+.grad-contact-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  margin-bottom: 14px;
+}
+
+.theme-pastel-sakura .grad-contact-strip {
+  background: #e0f2fe;
+  border-color: #7dd3fc;
+  color: #0c4a6e;
+}
+
+.grad-closing-script {
+  font-family: 'Dancing Script', cursive;
+  font-size: 27px;
+  font-weight: 700;
+  color: #fde047;
+  margin: 6px 0 18px;
+}
+
+.theme-pastel-sakura .grad-closing-script {
+  color: #db2777;
+}
+
+/* Interactive Buttons */
+.grad-action-row {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.grad-cta-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 22px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  background: linear-gradient(135deg, #ff0080, #ff8c00, #ec4899, #8b5cf6);
+  background-size: 220% 220%;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 10px 26px rgba(236, 72, 153, 0.45);
+  animation: gradRainbowShift 4s ease infinite;
+  transition: transform 0.16s ease;
+}
+
+.grad-cta-primary:hover {
+  transform: translateY(-2px) scale(1.03);
+}
+
+.grad-cta-primary.confirmed {
+  background: linear-gradient(135deg, #10b981, #06b6d4, #22c55e);
+  box-shadow: 0 10px 26px rgba(16, 185, 129, 0.45);
+}
+
+.grad-cta-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 11px 18px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(253, 224, 71, 0.55);
+  background: rgba(253, 224, 71, 0.16);
+  color: #fef08a;
+  font-size: 14.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+
+.theme-pastel-sakura .grad-cta-secondary {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+}
+
+.grad-cta-secondary:hover {
+  transform: translateY(-2px);
+  background: rgba(253, 224, 71, 0.28);
+}
+
+.grad-cta-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 11px 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.theme-pastel-sakura .grad-cta-ghost {
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
+/* Quick Wish Chips */
+.grad-wish-bar {
+  padding-top: 14px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.2);
+}
+
+.theme-pastel-sakura .grad-wish-bar {
+  border-top-color: rgba(219, 39, 119, 0.25);
+}
+
+.grad-wish-bar-title {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+  opacity: 0.76;
+  margin-bottom: 8px;
+}
+
+.grad-wish-chips {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.grad-wish-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.1);
+  color: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.theme-pastel-sakura .grad-wish-chip {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: rgba(236, 72, 153, 0.35);
+  color: #831843;
+}
+
+.grad-wish-chip:hover {
+  transform: translateY(-2px) scale(1.04);
+  background: rgba(236, 72, 153, 0.35);
+}
+
+.grad-click-tip {
+  margin-top: 12px;
+  font-size: 12.5px;
+  opacity: 0.68;
+}
+
+/* Fullscreen Overlay */
+.grad-fullscreen-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  overflow-y: auto;
+  background: #020617;
+}
+
+.grad-fullscreen-close {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  z-index: 1070;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 15px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(10px);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+@keyframes gradOrbDrift {
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(26px, -22px) scale(1.12); }
+  100% { transform: translate(-18px, 20px) scale(0.96); }
+}
+
+@keyframes gradFloatUp {
+  0% { transform: translateY(0) rotate(0deg) scale(0.75); opacity: 0; }
+  14% { opacity: 0.78; }
+  85% { opacity: 0.62; }
+  100% { transform: translateY(-860px) rotate(360deg) scale(1.15); opacity: 0; }
+}
+
+@keyframes gradBorderSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes gradRainbowShift {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+@keyframes gradTextShimmer {
+  0% { background-position: 0% center; }
+  100% { background-position: 220% center; }
+}
+
+@keyframes gradEnvelopeFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-10px); }
+}
+
+@keyframes gradSealPulse {
+  0%, 100% {
+    box-shadow: 0 10px 30px rgba(219, 39, 119, 0.55), 0 0 0 6px rgba(254, 240, 138, 0.28);
+  }
+  50% {
+    box-shadow: 0 12px 36px rgba(219, 39, 119, 0.8), 0 0 0 15px rgba(254, 240, 138, 0.06);
+  }
+}
+
+@keyframes gradCardReveal {
+  0% { opacity: 0; transform: translateY(42px) scale(0.88); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes gradSparkleTwinkle {
+  0%, 100% { opacity: 0.4; transform: scale(0.85) rotate(0deg); }
+  50% { opacity: 1; transform: scale(1.25) rotate(35deg); }
+}
+
+@keyframes gradWishRise {
+  0% { opacity: 0; transform: translate(-50%, 24px) scale(0.8); }
+  14% { opacity: 1; transform: translate(-50%, -18px) scale(1.04); }
+  80% { opacity: 0.95; transform: translate(-50%, -260px) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -340px) scale(0.92); }
+}
+
+@media (max-width: 1180px) {
+  .letters-studio-grid {
+    grid-template-columns: 1fr;
+  }
+  .letters-preview-col {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .letters-theme-grid,
+  .letters-form-grid,
+  .grad-info-grid {
+    grid-template-columns: 1fr;
+  }
+  .grad-card-inner {
+    padding: 26px 18px 22px;
+  }
+  .grad-stage {
+    min-height: 620px;
+    padding: 22px 12px 30px;
+  }
+}
